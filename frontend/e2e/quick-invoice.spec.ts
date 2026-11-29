@@ -23,9 +23,10 @@ test("quick invoice totals: items + commission, thousand-Toman inputs", async ({
   const titleInput = modal.locator("input[placeholder*='عنوان خدمت']").first();
   await expect(titleInput).toBeVisible();
   await titleInput.fill("خدمت آزمایشی");
-  // Step 2 holds exactly one row: number inputs are main price, extra
-  // price, quantity — in DOM order.
-  await modal.locator("input[type='number']").nth(0).fill("500");
+  // Step 2 holds exactly one row: the price fields are PriceInput
+  // components (inputmode="decimal" text inputs, in DOM order: main
+  // price, extra price); the only input[type='number'] is quantity.
+  await modal.locator("input[inputmode='decimal']").nth(0).fill("500");
   await page.locator("button", { hasText: "مرحله بعد" }).click();
 
   // Step 3 — commission is mandatory: 50 (= 50,000 Toman).
