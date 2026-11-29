@@ -187,7 +187,7 @@ run_production.bat Single-port production run on Windows
 
 ## Versioning
 
-The single source of the version number is the [`VERSION`](VERSION) file. We use Semantic Versioning: a breaking change or major redesign increments the major version; a new backward-compatible feature increments the minor version; and a backward-compatible bug fix increments the patch version. The full release history is in the [CHANGELOG](CHANGELOG.md).
+The single source of the version number is the [`VERSION`](VERSION) file; bump only it (plus a matching `frontend/package.json` bump — a backend test fails CI if the two disagree). We use Semantic Versioning: a breaking change or major redesign increments the major version; a new backward-compatible feature increments the minor version; and a backward-compatible bug fix increments the patch version. The full release history is in the [CHANGELOG](CHANGELOG.md).
 
 ## Security & private data
 
