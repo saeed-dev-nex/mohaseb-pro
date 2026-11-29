@@ -21,6 +21,8 @@ from pathlib import Path
 from django.conf import settings
 from django.core.asgi import get_asgi_application
 
+from core.csp import csp_header
+
 os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'core.settings')
 
 django_asgi_app = get_asgi_application()
@@ -49,6 +51,19 @@ def build_frontend_app(dist, media_root=None, media_url='/media/'):
 
     class SpaWhiteNoise(WhiteNoise):
         def __call__(self, environ, start_response):
+            def csp_start_response(status, headers, exc_info=None):
+                # CSP belongs on documents (issue #44): browsers ignore
+                # it on subresource responses, so assets and media are
+                # left untouched and only HTML responses get the header.
+                header = csp_header()
+                if header is not None and any(
+                    name.lower() == 'content-type'
+                    and value.lower().startswith('text/html')
+                    for name, value in headers
+                ):
+                    headers = [*headers, header]
+                return start_response(status, headers, exc_info)
+
             path = environ.get('PATH_INFO', '')
             normalized = posixpath.normpath('/' + path.replace('\\', '/').lstrip('/'))
             media_prefix = '/' + media_url.strip('/') + '/'
@@ -64,7 +79,7 @@ def build_frontend_app(dist, media_root=None, media_url='/media/'):
                 # Client-side route (e.g. /invoices/3): serve the app shell
                 # and let the frontend router take over.
                 environ = dict(environ, PATH_INFO='/')
-            return super().__call__(environ, start_response)
+            return super().__call__(environ, csp_start_response)
 
     # autorefresh: uploaded media files must become visible without a server
     # restart; at this app's scale the per-request filesystem check is cheap.

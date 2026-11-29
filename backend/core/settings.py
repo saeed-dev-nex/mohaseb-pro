@@ -301,4 +301,15 @@ CSRF_COOKIE_SAMESITE = 'Lax'
 # Daphne process runs the whole app in production (see run_production.bat).
 SERVE_FRONTEND = _env_flag('DJANGO_SERVE_FRONTEND')
 FRONTEND_DIST = Path(os.environ.get('DJANGO_FRONTEND_DIST', BASE_DIR.parent / 'frontend' / 'dist'))
+
+# Content-Security-Policy for the SPA documents served by core.asgi
+# (issue #44; the policy text lives in core/csp.py). 'report-only' is
+# the default: violations are reported by the browser but nothing is
+# blocked, so the policy can be validated against real use first. Set
+# DJANGO_CSP_MODE=enforce to send the blocking header once the
+# report-only period is clean, or 'off' to send no header. Unknown
+# values fall back to 'report-only' — visible, never breaking.
+CSP_MODE = os.environ.get('DJANGO_CSP_MODE', 'report-only').strip().lower()
+if CSP_MODE not in {'report-only', 'enforce', 'off'}:
+    CSP_MODE = 'report-only'
 BACKUP_SCHEDULER_ENABLED = os.environ.get('DJANGO_BACKUP_SCHEDULER_ENABLED', 'true').strip().lower() in {'1', 'true', 'yes', 'on'}
