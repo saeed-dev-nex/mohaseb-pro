@@ -1,6 +1,6 @@
 from django.urls import path, include
 from rest_framework.routers import DefaultRouter
-from .auth_views import ThrottledTokenObtainPairView, ThrottledTokenRefreshView, TokenLogoutView
+from .auth_views import ThrottledTokenObtainPairView, ThrottledTokenRefreshView, TokenLogoutView, WsTicketView
 from .views import (
     CustomerViewSet, ServiceViewSet, ServicePackageViewSet, InvoiceViewSet,
     DocumentViewSet, DashboardViewSet,
@@ -41,6 +41,7 @@ urlpatterns = [
     path('changes/', database_revision, name='database_revision'),
     path('token/', ThrottledTokenObtainPairView.as_view(), name='token_obtain_pair'),
     path('token/logout/', TokenLogoutView.as_view(), name='token_logout'),
+    path('token/ws-ticket/', WsTicketView.as_view(), name='token_ws_ticket'),
     path(
         'token/refresh/',
         ThrottledTokenRefreshView.as_view(serializer_class=SafeTokenRefreshSerializer),

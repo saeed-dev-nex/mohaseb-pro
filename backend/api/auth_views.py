@@ -20,6 +20,8 @@ from rest_framework_simplejwt.exceptions import TokenError
 from rest_framework_simplejwt.tokens import RefreshToken
 from rest_framework_simplejwt.views import TokenObtainPairView, TokenRefreshView
 
+from .ws_tickets import WS_TICKET_LIFETIME, WsTicketToken
+
 REFRESH_COOKIE_NAME = 'mohaseb_refresh_token'
 REFRESH_COOKIE_PATH = '/api/token/'
 
@@ -93,6 +95,26 @@ class ThrottledTokenRefreshView(TokenRefreshView):
             if used_cookie or _is_web_client(request):
                 response.data.pop('refresh', None)
         return response
+
+
+class WsTicketView(APIView):
+    """Mint a short-lived WebSocket-only ticket for the current user.
+
+    Requires the normal header authentication (the global default), so
+    only a client already holding a valid access token can mint one.
+    The ticket carries ``token_type='ws_ticket'``: the WebSocket
+    consumers accept it, REST endpoints reject it (see api.ws_tickets).
+    """
+
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = 'ws_ticket'
+
+    def post(self, request):
+        ticket = WsTicketToken.for_user(request.user)
+        return Response({
+            'ticket': str(ticket),
+            'expires_in': int(WS_TICKET_LIFETIME.total_seconds()),
+        })
 
 
 class TokenLogoutView(APIView):

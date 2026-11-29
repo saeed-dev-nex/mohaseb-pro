@@ -1,6 +1,6 @@
 import { createSlice } from "@reduxjs/toolkit";
 import type { PayloadAction } from "@reduxjs/toolkit";
-import Cookies from "js-cookie";
+import { clearAccessToken, setAccessToken } from "../services/apiConfig";
 
 export type AuthUser = {
   id?: number;
@@ -14,6 +14,10 @@ export type AuthUser = {
 type AuthState = {
   accessToken: string | null;
   isAuthenticated: boolean;
+  // False until the startup bootstrap (restoreSession) has tried to
+  // re-mint the in-memory access token from the httpOnly refresh
+  // cookie; route guards show a loader instead of bouncing to /login.
+  sessionRestored: boolean;
   currentUser: AuthUser | null;
 };
 
@@ -27,8 +31,12 @@ try {
 }
 
 const initialState: AuthState = {
-  accessToken: Cookies.get("access_token") || null,
-  isAuthenticated: !!Cookies.get("access_token"),
+  // The access token lives only in the in-memory store (services/
+  // apiConfig); it is intentionally NOT restored from any persistent
+  // storage at store creation — the bootstrap fills it in.
+  accessToken: null,
+  isAuthenticated: false,
+  sessionRestored: false,
   currentUser: storedUser, // { id, username, role, is_superuser, is_staff, ... }
 };
 
@@ -38,21 +46,24 @@ const authSlice = createSlice({
   reducers: {
     setTokens: (state, action: PayloadAction<{ access: string }>) => {
       const { access } = action.payload;
-      // Use sameSite: 'lax' and no secure flag for LAN HTTP compatibility.
-      // The refresh token is NOT stored here anymore: the backend keeps it
-      // in an httpOnly cookie that scripts cannot read.
-      Cookies.set("access_token", access, { sameSite: "lax" });
-      Cookies.remove("refresh_token"); // clean up tokens stored by older versions
+      // Memory only (issue #38): neither the access token nor the
+      // refresh token is written to JS-readable storage; the refresh
+      // token stays in the backend's httpOnly cookie.
+      setAccessToken(access);
       state.accessToken = access;
       state.isAuthenticated = true;
+    },
+    sessionRestored: (state, action: PayloadAction<string | null>) => {
+      state.sessionRestored = true;
+      state.accessToken = action.payload;
+      state.isAuthenticated = !!action.payload;
     },
     setCurrentUser: (state, action: PayloadAction<AuthUser | null>) => {
       state.currentUser = action.payload;
       localStorage.setItem("mohaseb_user", JSON.stringify(action.payload));
     },
     logout: (state) => {
-      Cookies.remove("access_token");
-      Cookies.remove("refresh_token");
+      clearAccessToken();
       localStorage.removeItem("mohaseb_user");
       state.accessToken = null;
       state.isAuthenticated = false;
@@ -61,5 +72,6 @@ const authSlice = createSlice({
   },
 });
 
-export const { setTokens, setCurrentUser, logout } = authSlice.actions;
+export const { setTokens, sessionRestored, setCurrentUser, logout } =
+  authSlice.actions;
 export default authSlice.reducer;

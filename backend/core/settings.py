@@ -224,6 +224,10 @@ REST_FRAMEWORK = {
     'DEFAULT_THROTTLE_RATES': {
         'login': '5/min',
         'token_refresh': '30/min',
+        # WebSocket tickets are minted on every socket (re)connect, and
+        # many users can share one LAN address, so this stays generous
+        # while still blocking minting loops.
+        'ws_ticket': '120/min',
     },
 }
 

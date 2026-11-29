@@ -6,9 +6,11 @@ import {
   Route,
   Navigate,
 } from "react-router-dom";
-import { useSelector } from "react-redux";
+import { useDispatch, useSelector } from "react-redux";
 import { hasModule } from "./utils/modules";
 import type { ModuleName } from "./utils/modules";
+import { restoreSession } from "./services/api";
+import { sessionRestored } from "./features/authSlice";
 const Login = lazy(() => import("./pages/Login"));
 const Dashboard = lazy(() => import("./pages/Dashboard"));
 const Customers = lazy(() => import("./pages/Customers"));
@@ -40,9 +42,14 @@ const PageLoader = () => (
 );
 
 const ProtectedRoute = ({ children }: { children: ReactNode }) => {
-  const isAuthenticated = useSelector(
-    (state: any) => state.auth.isAuthenticated,
+  const { isAuthenticated, sessionRestored: restored } = useSelector(
+    (state: any) => state.auth,
   );
+  // The access token lives only in memory (issue #38): until the
+  // startup bootstrap has tried to restore the session from the
+  // httpOnly refresh cookie, "not authenticated" is not yet known —
+  // show the loader instead of bouncing a signed-in user to /login.
+  if (!restored) return <PageLoader />;
   return isAuthenticated ? children : <Navigate to="/login" replace />;
 };
 
@@ -64,6 +71,20 @@ const ModuleRoute = ({
 };
 
 function App() {
+  const dispatch = useDispatch();
+  // One silent refresh at startup re-mints the in-memory access token
+  // from the httpOnly refresh cookie (issue #38). The single-flight
+  // refresher makes the StrictMode double-invoke share one request.
+  React.useEffect(() => {
+    let cancelled = false;
+    restoreSession().then((access) => {
+      if (!cancelled) dispatch(sessionRestored(access));
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [dispatch]);
+
   return (
     <Router>
       <Suspense fallback={<PageLoader />}>

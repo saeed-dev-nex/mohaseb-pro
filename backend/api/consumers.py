@@ -11,6 +11,26 @@ from .module_access import effective_modules
 from rest_framework_simplejwt.tokens import AccessToken
 from rest_framework_simplejwt.exceptions import TokenError
 
+from .ws_tickets import WsTicketToken
+
+
+def validate_socket_token(raw_token):
+    """Validate a WebSocket subprotocol credential.
+
+    Returns the validated token (a ``WsTicketToken`` or an
+    ``AccessToken``), or ``None`` when the credential is missing,
+    malformed, expired, or of an unexpected type. Short-lived
+    ws_tickets are the preferred credential (issue #38); plain access
+    tokens stay accepted during the staged rollout — removing them is
+    the documented follow-up once all clients mint tickets.
+    """
+    for token_class in (WsTicketToken, AccessToken):
+        try:
+            return token_class(raw_token)
+        except (TokenError, TypeError, ValueError):
+            continue
+    return None
+
 
 class ChatConsumer(AsyncJsonWebsocketConsumer):
     permission_check_interval = 30
@@ -22,11 +42,14 @@ class ChatConsumer(AsyncJsonWebsocketConsumer):
             await self.close(code=4401)
             return
 
+        access_token = validate_socket_token(token)
+        if access_token is None:
+            await self.close(code=4401)
+            return
         try:
-            access_token = AccessToken(token)
             self.user_id = access_token['user_id']
             self.token_expires_at = access_token['exp']
-        except (TokenError, KeyError, TypeError, ValueError):
+        except (KeyError, TypeError, ValueError):
             await self.close(code=4401)
             return
 
@@ -78,6 +101,12 @@ class ChatConsumer(AsyncJsonWebsocketConsumer):
         if getattr(self, 'authorization_closed', False):
             return False
         code = None
+        # The socket is bound by the expiry of the credential it
+        # presented: an access token bounds it to 30 minutes (as
+        # before), a ws_ticket to 60 seconds. Closing at expiry is
+        # deliberate — the client's reconnect loop fetches a fresh
+        # ticket per connect, so renewal is seamless, and no socket
+        # can outlive the credential that authorized it.
         if timezone.now().timestamp() >= self.token_expires_at:
             code = 4401
         elif not await self.user_can_chat(self.user_id):
@@ -141,14 +170,17 @@ class AlertsConsumer(AsyncJsonWebsocketConsumer):
         if not token:
             await self.close(code=4401)
             return
+        access_token = validate_socket_token(token)
+        if access_token is None:
+            await self.close(code=4401)
+            return
         try:
-            access_token = AccessToken(token)
             # SimpleJWT serializes the user_id claim as a string; the
             # alert payloads carry the ORM int — normalize once here so
             # the per-event identity comparison can match.
             self.user_id = int(access_token['user_id'])
             self.token_expires_at = access_token['exp']
-        except (TokenError, KeyError, TypeError, ValueError):
+        except (KeyError, TypeError, ValueError):
             await self.close(code=4401)
             return
         if timezone.now().timestamp() >= self.token_expires_at:

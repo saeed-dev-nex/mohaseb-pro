@@ -159,10 +159,15 @@ const ChatRealtimeBridge = () => {
       );
     };
 
-    const connect = () => {
+    const connect = async () => {
+      if (!active) return;
+      // Each connect mints a fresh 60-second ws_ticket (issue #38);
+      // the socket closes when it expires and the reconnect below
+      // fetches the next one.
+      const protocols = await chatSocketProtocols();
       if (!active) return;
       try {
-        socket = new WebSocket(chatSocketURL(), chatSocketProtocols());
+        socket = new WebSocket(chatSocketURL(), protocols);
       } catch {
         scheduleReconnect();
         return;

@@ -22,10 +22,31 @@ export async function login(page: Page) {
   });
 }
 
+// The web app keeps its access token in memory only (issue #38), so
+// there is no cookie to borrow here. This helper instead logs in
+// directly against the token endpoint — without X-Client-Type: web,
+// i.e. the extension flow — which returns the access token in the body.
+const accessByPage = new WeakMap<Page, Promise<string>>();
+
+function extensionAccess(page: Page): Promise<string> {
+  let pending = accessByPage.get(page);
+  if (!pending) {
+    pending = (async () => {
+      const res = await page.request.post("/api/token/", {
+        data: { username: E2E_USERNAME, password: E2E_PASSWORD },
+      });
+      expect(res.ok(), "extension-style login for apiGet").toBeTruthy();
+      const body = await res.json();
+      expect(body.access, "access token from login").toBeTruthy();
+      return body.access as string;
+    })();
+    accessByPage.set(page, pending);
+  }
+  return pending;
+}
+
 export async function apiGet(page: Page, pathName: string) {
-  const cookies = await page.context().cookies();
-  const access = cookies.find((c) => c.name === "access_token")?.value;
-  expect(access, "access_token cookie after login").toBeTruthy();
+  const access = await extensionAccess(page);
   const res = await page.request.get(pathName, {
     headers: {
       Authorization: `Bearer ${access}`,
