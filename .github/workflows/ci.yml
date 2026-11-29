@@ -33,12 +33,21 @@ jobs:
       - name: Django system check
         run: python manage.py check
 
-      - name: Deployment check (warnings are informational)
-        continue-on-error: true
-        run: python manage.py check --deploy
+      # Blocking deployment check under the documented production
+      # configuration (docs/production-windows.md): DEBUG off, a strong
+      # secret, and HTTPS behind a TLS-terminating reverse proxy
+      # (DJANGO_HTTPS + DJANGO_BEHIND_PROXY). --fail-level WARNING makes
+      # any remaining deploy warning fail the job; the only silenced
+      # checks are security.W019/W021, justified in core/settings.py.
+      - name: Deployment check (production env)
+        env:
+          DJANGO_DEBUG: "false"
+          DJANGO_SECRET_KEY: ci-only-FjyD2aIWsMyVgc8AQKvoAamEhOLRhTuDCNlnBfiYjeo8nVQGjtAuMeCmutKH4Zr6sbI
+          DJANGO_HTTPS: "true"
+          DJANGO_BEHIND_PROXY: "true"
+        run: python manage.py check --deploy --fail-level WARNING
 
-      - name: Dependency audit (informational)
-        continue-on-error: true
+      - name: Dependency audit
         run: |
           python -m pip install --upgrade pip-audit
           python -m pip_audit -r requirements.txt
