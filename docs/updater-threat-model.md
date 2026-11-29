@@ -5,8 +5,9 @@
 `ExecutionPolicy Bypass` اجرا می‌کند و کد تازه را مستقیم از ریموت گیت
 می‌گیرد؛ پس امنیت آپدیت عملاً به امنیت نشست سوپریوزر، حساب GitHub و
 خودِ ماشینی که سرور رویش اجراست گره خورده است. هیچ امضا یا هش مستقلی
-روی کد دانلودشده بررسی نمی‌شود و `target_sha` ثبت‌شده در فایل تأیید
-توسط اسکریپت آپدیت enforce نمی‌شود. در مقابل، وب‌سوکت‌ها احراز هویت
+روی کد دانلودشده بررسی نمی‌شود، اما از این نسخه `target_sha` کاملِ
+ثبت‌شده در فایل تأیید توسط اسکریپت آپدیت enforce می‌شود و فقط همان
+commit تأییدشده نصب می‌شود (بسته‌شدن شکاف G2). در مقابل، وب‌سوکت‌ها احراز هویت
 درستی دارند (توکن JWT در ساب‌پروتکل، با بازبینی دوره‌ای مجوز) و
 عریض‌بودن regex مبدأ `moz-extension://` در CORS انتخابی اجباری است —
 فایرفاکس به هر نصب یک UUID تصادفی می‌دهد و نمی‌توان آن را به آی‌دی
@@ -23,7 +24,8 @@ authentication in `backend/api/consumers.py`. This document records
 how these mechanisms actually work, where the trust boundaries are,
 what is already mitigated, and what to do next — it is analysis, not
 a redesign. Line references are to `main`/`beta` as of commit
-`b125a67` plus the audit-logging change noted in §6.
+`b125a67` plus the audit-logging change noted in §6 and the
+approved-SHA enforcement (§1, §4 G2) from issue #36.
 
 ## 1. The updater flow (verified)
 
@@ -54,8 +56,10 @@ POST /api/app-update/apply/ ►  AppUpdateViewSet.apply()
                                run_production.bat; log to
                                logs/update-apply.log
                              update_project.ps1: refuse a dirty tree →
-                               git fetch → merge --ff-only origin/<branch>
-                               (plain merge if local is ahead) →
+                               git fetch → merge --ff-only the flag's
+                               target commit (plain merge if local is
+                               ahead; branch tip only for a manual
+                               -Force run without a flag) →
                                backend setup/migrations →
                                npm ci && npm run build → delete the flag
 ```
@@ -75,11 +79,15 @@ Facts behind the diagram:
   are therefore never silent — a deliberate change from the
   historical "update on every start" behaviour described in the
   `app_update.py` module docstring.
-- The updater merges **whatever `origin/<current branch>` points to
-  at apply time**. `update_project.ps1` checks only that the flag
-  *exists*; it never reads the flag's `target_sha`. The SHA the
-  superuser reviewed (via the status response and CHANGELOG) is
-  recorded but **not enforced** — see §4, gap G2.
+- The updater installs **exactly the commit the superuser
+  approved**. `approve_update()` writes the full `target_sha` into
+  the flag, and `update_project.ps1` reads and enforces it: when a
+  flag is present it merges that commit — never the branch tip —
+  and fails closed (merging nothing, keeping the flag) if the flag
+  is unreadable, the SHA is malformed, or the commit no longer
+  exists after fetch. Only a manual `-Force` run with **no** flag
+  still updates to the branch tip, on the console operator's own
+  authority. This closes gap G2 (§4).
 
 ## 2. Trust boundaries
 
@@ -88,7 +96,7 @@ Facts behind the diagram:
 | Browser → API | Superuser session: 30-minute JWT access token (JS-readable cookie, `frontend/src/services/api.ts`) + httpOnly refresh cookie | Anyone holding the access token *is* the superuser until it expires |
 | API process → filesystem | `update-approved.flag` in the repo root | Any local process/OS user who can write the repo root can stage an "approved" update |
 | API process → OS | Detached `powershell -ExecutionPolicy Bypass` running repo scripts | The scripts in the checkout, running as the server's OS user, with that user's full privileges |
-| GitHub origin → checkout | `git fetch` + merge of the current branch | The GitHub account/repo, its branch protection, and TLS transport. No signature, tag, or hash is verified in code |
+| GitHub origin → checkout | `git fetch` + merge of the approved commit (branch tip only for manual `-Force` without a flag) | The GitHub account/repo, its branch protection, and TLS transport. The approved commit SHA is enforced on the in-app path; no signature or tag is verified in code |
 | Update → itself | The update replaces `apply_update.ps1`, `update_project.ps1` and the backend that spawns them | An update is fully self-modifying: a bad update controls the mechanism that would install the next one |
 
 The server process's OS user is the effective security principal:
@@ -136,12 +144,20 @@ approved it*.
 
 - **G1 — No integrity verification of fetched code.** The merge
   trusts git transport security and the origin account only. No
-  signed tags/commits, no pinned SHA, no release hash.
-- **G2 — Approved SHA is not enforced (TOCTOU).** The flag records
-  `target_sha`, but `update_project.ps1` merges the branch tip at
-  apply time. Anything pushed between approval and apply (seconds
-  on Windows, potentially days on the flag-only path) is installed
-  without having been reviewed.
+  signed tags/commits and no release hash. (The approved-SHA pin
+  added for G2 binds *which* commit installs, but does not
+  authenticate *who produced it*.)
+- **G2 — Approved SHA was not enforced (TOCTOU) — FIXED (issue
+  #36).** Previously the flag recorded `target_sha`, but
+  `update_project.ps1` merged the branch tip at apply time, so
+  anything pushed between approval and apply (seconds on Windows,
+  potentially days on the flag-only path) was installed without
+  having been reviewed. Now the backend writes the full 40-char
+  SHA, and whenever a flag is present the updater parses and
+  validates it, verifies the commit exists after fetch, and merges
+  exactly that commit; extra branch commits simply become the next
+  update offer. An unreadable/invalid flag or a missing commit
+  fails closed: nothing is merged and the flag is kept.
 - **G3 — `-ExecutionPolicy Bypass` is required by design.** The
   helper scripts are unsigned, so the spawn must bypass the policy.
   This is normal for unsigned-script deployments, but it means
@@ -149,7 +165,7 @@ approved it*.
 - **G4 — The flag is a bearer capability on disk.** Any process
   running as a user with write access to the repo root can create
   `update-approved.flag` and get the next launcher start (or a
-  `-Force` run) to install origin's tip. On the intended
+  `-Force` run) to install the commit named in it. On the intended
   single-operator machine this is a small set, but it should be a
   conscious decision, not an accident.
 
@@ -250,6 +266,10 @@ found; no fix was made.**
   operators).
 - No silent updates: an approval flag (or explicit `-Force` after
   the same approval) is required before anything is pulled.
+- The approval flag pins the full target SHA and the updater
+  enforces it (G2 fix): with a flag present, only the approved
+  commit can be installed, and a corrupt flag or rewritten history
+  stops the update instead of substituting another commit.
 - The superuser sees the target version, both SHAs and the parsed
   CHANGELOG *before* approving (`get_update_status`).
 - `update_project.ps1` refuses to run on a dirty working tree, and
@@ -276,7 +296,7 @@ found; no fix was made.**
 
 | # | Mitigation | Addresses | Effort |
 |---|---|---|---|
-| R1 | Enforce the approved SHA: `update_project.ps1` reads `target_sha` from the flag and merges/verifies exactly that commit (fail if the tip moved) | G2 | **S** — one script + tests |
+| R1 | ~~Enforce the approved SHA~~ — **Implemented** (issue #36): the flag now carries the full SHA, `update_project.ps1` merges exactly that commit whenever a flag is present (a moved tip becomes the next offer, not an abort), and an invalid flag or missing commit fails closed | G2 | Done |
 | R2 | Step-up re-authentication for `apply`: require the superuser's password (or a fresh token) in the request, not just a live session | §3 token theft | **S–M** — one endpoint check + frontend prompt |
 | R3 | Verify a signed release artefact: sign version tags (or a release manifest with file hashes) with a maintainer key and verify before merging/applying | G1, §3 GitHub compromise | **M–L** — key management is the hard part |
 | R4 | Sign the PowerShell helpers and drop `-ExecutionPolicy Bypass` for `AllSigned`/`RemoteSigned` once R3's key exists | G3 | **M** — depends on R3 |
@@ -294,4 +314,5 @@ found; no fix was made.**
   (§5); the residual risk is bounded by bearer-token auth.
 - **WebSocket auth** — verified sound (§6); no change made.
 - **The flag mechanism itself** — it is the control that ended
-  silent updates. R1 hardens it; replacing it is out of scope.
+  silent updates. R1 has since hardened it (SHA enforcement);
+  replacing it is out of scope.

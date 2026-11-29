@@ -244,3 +244,44 @@ class DocumentSecurityTests(APITestCase):
         self.assertEqual(b''.join(response.streaming_content), b'synthetic chat')
         UserModuleAccess.objects.create(user=self.other_user, chat=False)
         self.assertEqual(self.client.get(url).status_code, 403)
+
+
+class DocumentUploadLimitTests(APITestCase):
+    """Per-file (10 MiB) and total-request (25 MiB) upload caps (#39)."""
+
+    def setUp(self):
+        cache.clear()
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        settings_override = override_settings(MEDIA_ROOT=self.tmp.name)
+        settings_override.enable()
+        self.addCleanup(settings_override.disable)
+        self.user = User.objects.create_user(username='upload-operator')
+        self.customer = Customer.objects.create(name='Synthetic customer')
+        token = AccessToken.for_user(self.user)
+        self.client.credentials(HTTP_AUTHORIZATION=f'Bearer {token}')
+
+    def upload(self, content):
+        return self.client.post('/api/documents/', {
+            'customer': self.customer.pk, 'title': 'Synthetic upload',
+            'file': SimpleUploadedFile('scan.txt', content),
+        }, format='multipart')
+
+    def test_file_just_over_per_file_limit_is_rejected_with_validation_error(self):
+        from api.validators import MAX_FILE_UPLOAD_SIZE
+        response = self.upload(b'x' * (MAX_FILE_UPLOAD_SIZE + 1))
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('file', response.data)
+        self.assertIn('۱۰ مگابایت', str(response.data['file']))
+        self.assertEqual(Document.objects.count(), 0)
+
+    def test_small_valid_file_still_uploads(self):
+        response = self.upload(b'synthetic small document')
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(Document.objects.count(), 1)
+
+    def test_request_over_total_ceiling_is_rejected_cleanly(self):
+        from django.conf import settings as django_settings
+        response = self.upload(b'x' * (django_settings.DATA_UPLOAD_MAX_MEMORY_SIZE + 1024 * 1024))
+        self.assertIn(response.status_code, (400, 413))
+        self.assertEqual(Document.objects.count(), 0)

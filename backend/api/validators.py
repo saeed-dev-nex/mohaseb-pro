@@ -70,6 +70,21 @@ def validate_tax_id(value):
     return normalized
 
 
+# Per-file upload ceiling (#39). Uploads in this app are document scans,
+# photos, receipts, chat attachments and logos — none should exceed
+# 10 MiB. The total request ceiling lives in settings
+# (DATA_UPLOAD_MAX_MEMORY_SIZE, 25 MiB by default); this validator gives
+# the user a clean per-file error instead of a generic request failure.
+MAX_FILE_UPLOAD_SIZE = 10 * 1024 * 1024
+
+
+def validate_file_size(value):
+    """Reject a single uploaded file larger than MAX_FILE_UPLOAD_SIZE."""
+    if value is not None and getattr(value, 'size', 0) > MAX_FILE_UPLOAD_SIZE:
+        raise serializers.ValidationError('حجم فایل نباید بیشتر از ۱۰ مگابایت باشد.')
+    return value
+
+
 # First path components (after the drive/root) that must never receive
 # copied customer documents: operating-system locations. Writing uploaded
 # files there could overwrite or pollute system files.

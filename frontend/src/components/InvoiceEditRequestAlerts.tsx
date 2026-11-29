@@ -138,10 +138,15 @@ const InvoiceEditRequestAlerts = () => {
       }
     };
 
-    const connect = () => {
+    const connect = async () => {
+      if (closed) return;
+      // Each connect mints a fresh 60-second ws_ticket (issue #38);
+      // the socket closes when it expires and the reconnect below
+      // fetches the next one.
+      const protocols = await alertsSocketProtocols();
       if (closed) return;
       try {
-        socket = new WebSocket(alertsSocketURL(), alertsSocketProtocols());
+        socket = new WebSocket(alertsSocketURL(), protocols);
       } catch {
         retry = window.setTimeout(connect, 3000);
         return;

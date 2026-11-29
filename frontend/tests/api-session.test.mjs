@@ -1,8 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  clearAccessToken,
   createAccessRefresher,
+  createTicketFetcher,
+  getAccessToken,
   resolveApiBaseURL,
+  setAccessToken,
 } from "../src/services/apiConfig.js";
 import { startVisibilityPoll } from "../src/utils/visibilityPoll.js";
 
@@ -59,6 +63,70 @@ test("parallel 401s rotate once and late failures reuse the already refreshed ac
   assert.deepEqual(await Promise.all(requests), Array(8).fill("rotated"));
   assert.equal(await refresh("old"), "rotated");
   assert.equal(calls, 1);
+});
+
+test("access token store is memory-only: set, read, overwrite and clear", () => {
+  clearAccessToken();
+  assert.equal(getAccessToken(), undefined);
+  setAccessToken("token-1");
+  assert.equal(getAccessToken(), "token-1");
+  setAccessToken("token-2");
+  assert.equal(getAccessToken(), "token-2");
+  setAccessToken("");
+  assert.equal(getAccessToken(), undefined);
+  setAccessToken("token-3");
+  clearAccessToken();
+  assert.equal(getAccessToken(), undefined);
+});
+
+test("ticket fetcher returns the minted ticket without renewing", async () => {
+  let renewals = 0;
+  const fetchTicket = createTicketFetcher({
+    mint: async () => "ticket-1",
+    renew: async () => {
+      renewals++;
+    },
+  });
+  assert.equal(await fetchTicket(), "ticket-1");
+  assert.equal(renewals, 0);
+});
+
+test("ticket fetcher renews the access token once when the first mint fails", async () => {
+  let mints = 0;
+  let renewals = 0;
+  const fetchTicket = createTicketFetcher({
+    mint: async () => {
+      mints++;
+      if (mints === 1) throw new Error("401: access expired");
+      return "ticket-2";
+    },
+    renew: async () => {
+      renewals++;
+    },
+  });
+  assert.equal(await fetchTicket(), "ticket-2");
+  assert.equal(mints, 2);
+  assert.equal(renewals, 1);
+});
+
+test("ticket fetcher propagates failure when renewal or the retry fails", async () => {
+  const renewFails = createTicketFetcher({
+    mint: async () => {
+      throw new Error("401");
+    },
+    renew: async () => {
+      throw new Error("refresh cookie gone");
+    },
+  });
+  await assert.rejects(renewFails(), /refresh cookie gone/);
+
+  const retryFails = createTicketFetcher({
+    mint: async () => {
+      throw new Error("401 again");
+    },
+    renew: async () => {},
+  });
+  await assert.rejects(retryFails(), /401 again/);
 });
 
 test("malformed refresh responses never save access and a failed flight can retry", async () => {

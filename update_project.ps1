@@ -42,6 +42,31 @@ if (-not $Force -and -not (Test-Path -LiteralPath $approvalFlag -PathType Leaf))
     exit 0
 }
 
+# An approval flag pins the update to the exact commit the superuser
+# approved: the backend writes that commit's full SHA into the flag
+# as target_sha. When a flag is present -- whether this run was
+# started by a launcher (flag only) or by the apply helper (-Force
+# right after the same approval) -- ONLY that commit may be
+# installed, even if the branch has since moved ahead; any newer
+# commits are simply the next update offer, not part of this one.
+# A manual -Force run with NO flag is different: the person at the
+# console is the authority, so it keeps updating to the branch tip.
+# A flag that cannot be read, parsed or resolved fails closed:
+# nothing is merged and the flag is left in place.
+$hasApprovalFlag = Test-Path -LiteralPath $approvalFlag -PathType Leaf
+$approvedSha = $null
+if ($hasApprovalFlag) {
+    try {
+        $flagData = (Get-Content -LiteralPath $approvalFlag -Raw) | ConvertFrom-Json
+        $approvedSha = [string]$flagData.target_sha
+    } catch {
+        throw 'The update approval flag could not be read or parsed. Update stopped; the flag was left in place.'
+    }
+    if ($approvedSha -notmatch '^[0-9a-fA-F]{40}$') {
+        throw 'The update approval flag has no valid target commit SHA. Update stopped; the flag was left in place.'
+    }
+}
+
 Invoke-Git @('fetch', 'origin')
 $branch = (& git -C $projectRoot branch --show-current).Trim()
 if ([string]::IsNullOrWhiteSpace($branch)) { throw 'The current Git branch could not be determined.' }
@@ -49,19 +74,35 @@ $remoteBranch = "origin/$branch"
 & git -C $projectRoot rev-parse --verify $remoteBranch 2>$null
 if ($LASTEXITCODE -ne 0) { throw "Remote branch $remoteBranch was not found." }
 
-$counts = (& git -C $projectRoot rev-list --left-right --count "HEAD...$remoteBranch").Trim().Split([char[]]" `t", [System.StringSplitOptions]::RemoveEmptyEntries)
+$updateTarget = $remoteBranch
+if ($hasApprovalFlag) {
+    # The approved commit must still exist after the fetch; if the
+    # branch history was rewritten it may be gone -- fail closed
+    # rather than installing something else in its place.
+    $resolvedSha = & git -C $projectRoot rev-parse --verify "$approvedSha^{commit}" 2>$null
+    if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace(($resolvedSha | Out-String).Trim())) {
+        throw 'The approved update commit was not found after fetching. Update stopped; the flag was left in place.'
+    }
+    $updateTarget = ($resolvedSha | Out-String).Trim()
+}
+
+$counts = (& git -C $projectRoot rev-list --left-right --count "HEAD...$updateTarget").Trim().Split([char[]]" `t", [System.StringSplitOptions]::RemoveEmptyEntries)
 $ahead = [int]$counts[0]
 $behind = [int]$counts[1]
 if ($behind -eq 0) {
-    Write-Output 'This system is already synchronized with GitHub.'
+    if ($hasApprovalFlag) {
+        Write-Output 'This system is already synchronized with the approved update.'
+    } else {
+        Write-Output 'This system is already synchronized with GitHub.'
+    }
     if (Test-Path -LiteralPath $approvalFlag -PathType Leaf) { Remove-Item -LiteralPath $approvalFlag -Force }
     exit 0
 }
 if ($ahead -gt 0) {
     Write-Output 'The local branch has commits; merging the GitHub update safely.'
-    Invoke-Git @('merge', '--no-edit', $remoteBranch)
+    Invoke-Git @('merge', '--no-edit', $updateTarget)
 } else {
-    Invoke-Git @('merge', '--ff-only', $remoteBranch)
+    Invoke-Git @('merge', '--ff-only', $updateTarget)
 }
 Write-Output 'Project code updated from GitHub.'
 

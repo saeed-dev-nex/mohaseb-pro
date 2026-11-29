@@ -1,7 +1,13 @@
 import axios, { AxiosError } from "axios";
 import type { InternalAxiosRequestConfig } from "axios";
-import Cookies from "js-cookie";
-import { createAccessRefresher, resolveApiBaseURL } from "./apiConfig";
+import {
+  clearAccessToken,
+  createAccessRefresher,
+  createTicketFetcher,
+  getAccessToken,
+  resolveApiBaseURL,
+  setAccessToken,
+} from "./apiConfig";
 import { queryClient } from "../lib/queryClient";
 
 // Stage 7 (gradual TypeScript migration): shared shapes for the API layer.
@@ -70,9 +76,21 @@ export const API_BASE_URL: string = resolveApiBaseURL(
   window.location,
 );
 
+// Older versions kept the access token in JS-readable cookies
+// (issue #38). Expire those cookies once at startup so an upgraded
+// browser does not keep a stealable copy next to the new in-memory
+// store; the httpOnly refresh cookie belongs to the backend and is
+// not touched here.
+function expireLegacyTokenCookies(): void {
+  for (const name of ["access_token", "refresh_token"]) {
+    document.cookie = `${name}=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/`;
+  }
+}
+expireLegacyTokenCookies();
+
 const api = axios.create({ baseURL: API_BASE_URL });
 const refreshAccess = createAccessRefresher({
-  getAccess: () => Cookies.get("access_token"),
+  getAccess: () => getAccessToken(),
   refresh: async () =>
     (
       await axios.post<TokenRefreshResponse>(
@@ -85,13 +103,12 @@ const refreshAccess = createAccessRefresher({
         },
       )
     ).data,
-  saveAccess: (access: string) =>
-    Cookies.set("access_token", access, { sameSite: "lax" }),
+  saveAccess: (access: string) => setAccessToken(access),
 });
 
 // Request interceptor - attach token
 api.interceptors.request.use((config) => {
-  const token = Cookies.get("access_token");
+  const token = getAccessToken();
   if (token) config.headers.Authorization = `Bearer ${token}`;
   return config;
 });
@@ -118,8 +135,8 @@ api.interceptors.response.use(
         config.headers.Authorization = `Bearer ${access}`;
         return api.request(config);
       } catch {
-        Cookies.remove("access_token");
-        Cookies.remove("refresh_token");
+        clearAccessToken();
+        expireLegacyTokenCookies();
         localStorage.removeItem("mohaseb_user");
         queryClient.clear();
         window.location.href = "/login";
@@ -139,6 +156,21 @@ export const authAPI = {
       { withCredentials: true, headers: { "X-Client-Type": "web" } },
     ),
 };
+
+// Session bootstrap (issue #38): the access token lives only in memory,
+// so on every page load it is re-minted once from the httpOnly refresh
+// cookie through the single-flight refresher. Resolves with the access
+// token, or null when there is no live session (no/expired refresh
+// cookie). Never redirects — the caller routes to /login on null.
+export async function restoreSession(): Promise<string | null> {
+  const existing = getAccessToken();
+  if (existing) return existing;
+  try {
+    return await refreshAccess(undefined);
+  } catch {
+    return null;
+  }
+}
 
 // ---- Customers ----
 export const customersAPI = {
@@ -402,9 +434,34 @@ export const chatSocketURL = (): string => {
   return apiURL.toString();
 };
 
-export const chatSocketProtocols = (): string[] => {
-  const access = Cookies.get("access_token");
-  return access ? ["mohaseb-chat", access] : ["mohaseb-chat"];
+// WebSocket credentials (issue #38, option C): sockets no longer
+// receive the access token. Each connect mints a fresh 60-second
+// ws_ticket instead; a failed mint (e.g. signed out) yields the bare
+// protocol list and the server closes the handshake with 4401, after
+// which the callers' reconnect loops simply try again.
+interface WsTicketResponse {
+  ticket: string;
+  expires_in: number;
+}
+
+const fetchTicket = createTicketFetcher({
+  mint: async () =>
+    (await api.post<WsTicketResponse>("token/ws-ticket/")).data.ticket,
+  renew: () => refreshAccess(getAccessToken()),
+});
+
+async function socketTicket(): Promise<string | undefined> {
+  try {
+    const ticket = await fetchTicket();
+    return ticket || undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+export const chatSocketProtocols = async (): Promise<string[]> => {
+  const ticket = await socketTicket();
+  return ticket ? ["mohaseb-chat", ticket] : ["mohaseb-chat"];
 };
 
 export const alertsSocketURL = (): string => {
@@ -415,9 +472,9 @@ export const alertsSocketURL = (): string => {
   return apiURL.toString();
 };
 
-export const alertsSocketProtocols = (): string[] => {
-  const access = Cookies.get("access_token");
-  return access ? ["mohaseb-alerts", access] : ["mohaseb-alerts"];
+export const alertsSocketProtocols = async (): Promise<string[]> => {
+  const ticket = await socketTicket();
+  return ticket ? ["mohaseb-alerts", ticket] : ["mohaseb-alerts"];
 };
 
 // ---- Vehicle Types ----

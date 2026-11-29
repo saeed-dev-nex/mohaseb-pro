@@ -270,8 +270,19 @@ def approve_update(requested_by=''):
     if status['behind'] <= 0:
         return False, {'detail': 'نسخهٔ جدیدی برای نصب وجود ندارد.'}
     root = repo_root()
+    # The flag must pin the FULL commit SHA: update_project.ps1
+    # enforces exactly this commit and refuses abbreviated or
+    # missing pins, while status['remote_sha'] is truncated to 12
+    # chars for display. Resolve the full SHA from the just-fetched
+    # remote branch instead of copying the display value.
+    try:
+        target_sha = _run_git(['rev-parse', f"origin/{status['branch']}"])
+    except (RuntimeError, subprocess.SubprocessError, OSError):
+        return False, {'detail': 'ثبت commit تأییدشده انجام نشد.'}
+    if not re.fullmatch(r'[0-9a-f]{40}', target_sha):
+        return False, {'detail': 'ثبت commit تأییدشده انجام نشد.'}
     flag = {
-        'target_sha': status['remote_sha'],
+        'target_sha': target_sha,
         'latest_version': status['latest_version'],
         'requested_by': requested_by,
         'at': datetime.now(dt_timezone.utc).isoformat(),
@@ -301,5 +312,5 @@ def approve_update(requested_by=''):
         'staged': True,
         'spawned': spawned,
         'latest_version': status['latest_version'],
-        'target_sha': status['remote_sha'],
+        'target_sha': target_sha,
     }

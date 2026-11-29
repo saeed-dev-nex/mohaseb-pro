@@ -115,6 +115,16 @@ class GitUpdateStatusTests(TestCase):
         data = json.loads(flag.read_text(encoding='utf-8'))
         self.assertEqual(data['latest_version'], '3.6.0')
         self.assertEqual(data['requested_by'], 'admin')
+        # The flag pins the FULL commit SHA (not the 12-char display
+        # value from the status): update_project.ps1 enforces exactly
+        # this commit and rejects abbreviated pins.
+        remote_sha = subprocess.run(
+            ['git', '-C', str(self.install), 'rev-parse', 'origin/beta'],
+            check=True, capture_output=True, text=True,
+        ).stdout.strip()
+        self.assertEqual(len(remote_sha), 40)
+        self.assertEqual(data['target_sha'], remote_sha)
+        self.assertEqual(detail['target_sha'], remote_sha)
 
 
 class UpdateStatusFailureTests(SimpleTestCase):

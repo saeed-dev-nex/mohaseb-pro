@@ -21,6 +21,50 @@ export function resolveApiBaseURL(configured, location) {
 }
 
 /**
+ * In-memory access-token store (issue #38). The access token used to
+ * live in a JavaScript-readable cookie, where any XSS could steal and
+ * replay it for its full lifetime. It now exists only in this module
+ * variable: gone when the tab closes, never written to persistent
+ * storage, and re-minted on every page load from the httpOnly refresh
+ * cookie via the session bootstrap (see restoreSession in api.ts).
+ */
+let currentAccessToken;
+
+/** @returns {string | undefined} */
+export function getAccessToken() {
+  return currentAccessToken;
+}
+
+/** @param {string | undefined | null} token */
+export function setAccessToken(token) {
+  currentAccessToken = token || undefined;
+}
+
+export function clearAccessToken() {
+  currentAccessToken = undefined;
+}
+
+/**
+ * Mint a WebSocket ticket, renewing the access token once if the first
+ * mint fails (the in-memory token may have expired since page load).
+ * @param {{
+ *   mint: () => Promise<string>,
+ *   renew: () => Promise<unknown>,
+ * }} deps
+ * @returns {() => Promise<string>}
+ */
+export function createTicketFetcher({ mint, renew }) {
+  return async () => {
+    try {
+      return await mint();
+    } catch {
+      await renew();
+      return mint();
+    }
+  };
+}
+
+/**
  * A failed request can arrive after another request already rotated the cookie.
  * @param {{
  *   getAccess: () => string | undefined,

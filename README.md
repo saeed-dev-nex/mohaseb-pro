@@ -1,7 +1,7 @@
 # Mohaseb Pro | محاسب پرو
 
 [![CI](https://github.com/saeed-dev-nex/mohaseb-pro/actions/workflows/ci.yml/badge.svg)](https://github.com/saeed-dev-nex/mohaseb-pro/actions/workflows/ci.yml)
-[![Version](https://img.shields.io/badge/version-3.5.1-blue.svg)](VERSION)
+[![Version](https://img.shields.io/badge/version-3.6.5-blue.svg)](VERSION)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 [![English](https://img.shields.io/badge/Language-English-blue?style=for-the-badge)](README.md)
@@ -9,7 +9,7 @@
 
 A Persian financial management and invoicing system for service businesses — focused on fast invoicing, accurate vehicle information, and secure backups. The user interface is fully right-to-left and supports the Jalali (Persian) calendar, Persian digits, and standard invoice printing.
 
-**Current version: 3.5.1** — see the [CHANGELOG](CHANGELOG.md) for release details and the [ROADMAP](ROADMAP.md) for the development plan. This README is also available in [فارسی (Persian)](README.fa.md).
+**Current version: 3.6.5** — see the [CHANGELOG](CHANGELOG.md) for release details and the [ROADMAP](ROADMAP.md) for the development plan. This README is also available in [فارسی (Persian)](README.fa.md).
 
 ## Screenshots
 
@@ -187,7 +187,7 @@ run_production.bat Single-port production run on Windows
 
 ## Versioning
 
-The single source of the version number is the [`VERSION`](VERSION) file. We use Semantic Versioning: a breaking change or major redesign increments the major version; a new backward-compatible feature increments the minor version; and a backward-compatible bug fix increments the patch version. The full release history is in the [CHANGELOG](CHANGELOG.md).
+The single source of the version number is the [`VERSION`](VERSION) file; bump only it (plus a matching `frontend/package.json` bump — a backend test fails CI if the two disagree). We use Semantic Versioning: a breaking change or major redesign increments the major version; a new backward-compatible feature increments the minor version; and a backward-compatible bug fix increments the patch version. The full release history is in the [CHANGELOG](CHANGELOG.md).
 
 ## Security & private data
 

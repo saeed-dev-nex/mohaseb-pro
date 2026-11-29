@@ -1,7 +1,7 @@
 # محاسب پرو | Mohaseb Pro
 
 [![CI](https://github.com/saeed-dev-nex/mohaseb-pro/actions/workflows/ci.yml/badge.svg)](https://github.com/saeed-dev-nex/mohaseb-pro/actions/workflows/ci.yml)
-[![Version](https://img.shields.io/badge/version-3.5.1-blue.svg)](VERSION)
+[![Version](https://img.shields.io/badge/version-3.6.5-blue.svg)](VERSION)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 [![English](https://img.shields.io/badge/Language-English-blue?style=for-the-badge)](README.md)
@@ -9,7 +9,7 @@
 
 سامانهٔ فارسی مدیریت مالی و صدور فاکتور برای کسب‌وکارهای خدماتی — با تمرکز بر سرعت صدور فاکتور، دقت اطلاعات خودرو و پشتیبان‌گیری امن. رابط کاربری کاملاً راست‌چین است و تاریخ شمسی، ارقام فارسی و چاپ استاندارد فاکتور را پشتیبانی می‌کند.
 
-**نسخهٔ فعلی: 3.5.1** — جزئیات تغییرات در [CHANGELOG](CHANGELOG.md) و برنامهٔ توسعه در [ROADMAP](ROADMAP.md)
+**نسخهٔ فعلی: 3.6.5** — جزئیات تغییرات در [CHANGELOG](CHANGELOG.md) و برنامهٔ توسعه در [ROADMAP](ROADMAP.md)
 
 ## نمایی از برنامه
 
@@ -187,7 +187,7 @@ run_production.bat اجرای production تک‌پورت در Windows
 
 ## نسخه‌بندی
 
-منبع واحد شمارهٔ نسخه فایل [`VERSION`](VERSION) است. از الگوی Semantic Versioning استفاده می‌کنیم: تغییر سازگارنشکن یا بازطراحی بزرگ، نسخهٔ اصلی را افزایش می‌دهد؛ قابلیت سازگار جدید، نسخهٔ فرعی را؛ و رفع اشکال سازگار، نسخهٔ اصلاحی را. سابقهٔ کامل انتشارها در [CHANGELOG](CHANGELOG.md) است.
+منبع واحد شمارهٔ نسخه فایل [`VERSION`](VERSION) است؛ فقط همان را افزایش دهید (همراه با افزایش همسان در `frontend/package.json` — یک تست بک‌اند در صورت ناهماهنگی CI را رد می‌کند). از الگوی Semantic Versioning استفاده می‌کنیم: تغییر سازگارنشکن یا بازطراحی بزرگ، نسخهٔ اصلی را افزایش می‌دهد؛ قابلیت سازگار جدید، نسخهٔ فرعی را؛ و رفع اشکال سازگار، نسخهٔ اصلاحی را. سابقهٔ کامل انتشارها در [CHANGELOG](CHANGELOG.md) است.
 
 ## امنیت و داده‌های خصوصی
 
