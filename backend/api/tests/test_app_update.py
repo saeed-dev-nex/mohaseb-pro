@@ -266,3 +266,35 @@ class AppUpdateApiTests(TestCase):
         response = self.client.get('/api/app-update/?quick=1')
         self.assertEqual(response.status_code, 200, response.content)
         self.assertIn('current_version', response.data)
+
+    def test_apply_records_an_audit_event(self):
+        from ..models import AuditLog
+
+        self.client.force_authenticate(self.admin)
+        staged = {
+            'staged': True, 'spawned': False,
+            'latest_version': '3.6.0', 'target_sha': 'abc123def456',
+        }
+        with patch('api.app_update.approve_update', return_value=(True, staged)):
+            response = self.client.post('/api/app-update/apply/', {}, format='json')
+        self.assertEqual(response.status_code, 200, response.content)
+        event = AuditLog.objects.get(user=self.admin, action='approval')
+        self.assertEqual(event.object_type, 'user')
+        self.assertEqual(event.object_id, str(self.admin.pk))
+        after = event.changes['after']
+        self.assertEqual(after['event'], 'app_update_approved')
+        self.assertEqual(after['latest_version'], '3.6.0')
+        self.assertEqual(after['target_sha'], 'abc123def456')
+        self.assertFalse(after['spawned'])
+
+    def test_failed_apply_records_no_audit_event(self):
+        from ..models import AuditLog
+
+        self.client.force_authenticate(self.admin)
+        with patch(
+            'api.app_update.approve_update',
+            return_value=(False, {'detail': 'نسخهٔ جدیدی برای نصب وجود ندارد.'}),
+        ):
+            response = self.client.post('/api/app-update/apply/', {}, format='json')
+        self.assertEqual(response.status_code, 400)
+        self.assertFalse(AuditLog.objects.exists())
