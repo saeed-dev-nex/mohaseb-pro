@@ -28,8 +28,26 @@ class AppUpdateViewSet(viewsets.ViewSet):
     @action(detail=False, methods=['post'])
     def apply(self, request):
         from ..app_update import approve_update
+        from ..audit import record_audit
 
         ok, detail = approve_update(requested_by=request.user.username)
         if not ok:
             return Response(detail, status=status.HTTP_400_BAD_REQUEST)
+        # Approving an update replaces the running code (see
+        # docs/updater-threat-model.md), so the approval itself is an
+        # auditable event — same pattern as invoice edit approvals:
+        # the acting user is the audited object and the staged target
+        # is recorded in ``after``.
+        record_audit(
+            user=request.user,
+            instance=request.user,
+            action='approval',
+            after={
+                'event': 'app_update_approved',
+                'latest_version': detail.get('latest_version', ''),
+                'target_sha': detail.get('target_sha', ''),
+                'spawned': bool(detail.get('spawned')),
+            },
+            label=f"App update to {detail.get('latest_version', '')} ({detail.get('target_sha', '')})",
+        )
         return Response(detail)

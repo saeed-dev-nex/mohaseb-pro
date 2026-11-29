@@ -300,6 +300,10 @@ const CustomerDetail = () => {
   const [savingDoc, setSavingDoc] = useState(false);
 
   useEffect(() => {
+    if (!id) {
+      setLoading(false);
+      return;
+    }
     Promise.all([
       customersAPI.detail(id),
       customersAPI.invoices(id),
@@ -323,8 +327,9 @@ const CustomerDetail = () => {
   }, [id]);
 
   useEffect(() => {
-    const refresh = () =>
-      Promise.all([
+    const refresh = () => {
+      if (!id) return;
+      return Promise.all([
         customersAPI.detail(id),
         customersAPI.invoices(id),
         documentsAPI.list({ customer: id }),
@@ -337,11 +342,13 @@ const CustomerDetail = () => {
           setAuditEvents(aRes.data);
         })
         .catch(() => {});
+    };
     window.addEventListener("mohaseb:data-changed", refresh);
     return () => window.removeEventListener("mohaseb:data-changed", refresh);
   }, [id]);
 
   useEffect(() => {
+    if (!id) return;
     auditAPI
       .list({ object_type: "customer", object_id: id })
       .then(({ data }) => setAuditEvents(data))
@@ -349,6 +356,7 @@ const CustomerDetail = () => {
   }, [id]);
 
   const handleSaveEdit = async () => {
+    if (!id) return;
     setSaving(true);
     try {
       const res = await customersAPI.update(id, editForm);
@@ -361,7 +369,7 @@ const CustomerDetail = () => {
   };
 
   const handleUploadDoc = async (file: File | null | undefined) => {
-    if (!file) return;
+    if (!file || !id) return;
     setUploading(true);
     const fd = new FormData();
     fd.append("customer", id);
@@ -653,7 +661,7 @@ const CustomerDetail = () => {
                 ref={fileInputRef}
                 type="file"
                 className="hidden"
-                onChange={(e) => handleUploadDoc(e.target.files[0])}
+                onChange={(e) => handleUploadDoc(e.target.files?.[0])}
                 disabled={uploading}
               />
             </label>

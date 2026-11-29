@@ -21,6 +21,8 @@ import {
   invoiceSettingsAPI,
   documentsAPI,
   servicePackagesAPI,
+  apiErrorMessage,
+  apiErrorRawData,
 } from "../services/api";
 import PriceInput from "../components/PriceInput";
 import JalaliDatePicker from "../components/JalaliDatePicker";
@@ -629,7 +631,9 @@ const InvoiceForm = () => {
                 .flat()
                 .filter((message) => typeof message === "string")
                 .join("، ")
-            : err;
+            : typeof err === "string"
+              ? err
+              : "";
         setCustomerError(details || "خطا در ثبت مشتری؛ دوباره تلاش کنید");
       } finally {
         setCreatingCustomer(false);
@@ -655,7 +659,7 @@ const InvoiceForm = () => {
       setTimeout(() => setInlineNotice(""), 4000);
       return { value: data.name, label: data.name };
     } catch (err) {
-      const msg = err.response?.data?.name?.[0] || "خطا در ثبت نوع خودرو";
+      const msg = apiErrorMessage(err, "name") || "خطا در ثبت نوع خودرو";
       setError(msg);
       return null;
     } finally {
@@ -794,7 +798,7 @@ const InvoiceForm = () => {
   }, []);
 
   useEffect(() => {
-    if (!isEdit) return;
+    if (!isEdit || !id) return;
     invoicesAPI
       .detail(id)
       .then(({ data }) => applyInvoiceData(data, false))
@@ -1121,7 +1125,7 @@ const InvoiceForm = () => {
       })),
     };
     try {
-      if (isEdit) {
+      if (isEdit && id) {
         const { data } = await invoicesAPI.update(id, payload);
         // The server drops a stale manual rounding on save; the form
         // already warned live, but flag it for the details page too so
@@ -1161,9 +1165,11 @@ const InvoiceForm = () => {
         navigate(`/invoices/${data.id}`);
       }
     } catch (err) {
-      const msg = err.response?.data;
+      const msg = apiErrorRawData(err);
       setError(
-        typeof msg === "object" ? JSON.stringify(msg) : "خطا در ذخیره فاکتور",
+        typeof msg === "object" && msg !== null
+          ? JSON.stringify(msg)
+          : "خطا در ذخیره فاکتور",
       );
     } finally {
       submitLockRef.current = false;

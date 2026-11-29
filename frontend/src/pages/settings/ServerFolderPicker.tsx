@@ -80,7 +80,7 @@ export const ServerFolderPicker = ({
           >
             {data?.path || "درایوها"}
           </p>
-          {data?.roots?.length > 0 && (
+          {data?.roots && data.roots.length > 0 && (
             <div className="flex flex-wrap gap-2">
               {data.roots.map((root) => (
                 <button
@@ -98,7 +98,9 @@ export const ServerFolderPicker = ({
           {data?.parent && (
             <button
               type="button"
-              onClick={() => browse(data.parent)}
+              onClick={() => {
+                if (data.parent) browse(data.parent);
+              }}
               className="w-full rounded-lg border border-slate-700 px-3 py-2 text-right text-sm text-blue-300 hover:bg-slate-800"
             >
               ⬆️ پوشهٔ بالاتر

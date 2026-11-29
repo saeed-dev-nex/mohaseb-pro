@@ -1,5 +1,9 @@
 @echo off
 setlocal
+rem Dev launcher only: default DJANGO_DEBUG to true so local development
+rem (including the .secret_key dev fallback) works as before. Production
+rem entry points set DJANGO_DEBUG=false explicitly.
+if not defined DJANGO_DEBUG set "DJANGO_DEBUG=true"
 set "ROOT=%~dp0.."
 set "BACKEND=%~dp0"
 call "%BACKEND%ensure_venv.bat"

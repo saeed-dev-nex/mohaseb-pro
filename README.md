@@ -157,7 +157,7 @@ Configure Django through environment variables; every variable is exemplified in
 | Variable | Development default | Description |
 | --- | --- | --- |
 | `DJANGO_SECRET_KEY` | Random key on each run | Set a private, stable Django key for real deployments. |
-| `DJANGO_DEBUG` | `true` | Set to `false` for production. |
+| `DJANGO_DEBUG` | `false` | Set to `false` for production. |
 | `DJANGO_ALLOWED_HOSTS` | `localhost,127.0.0.1,[::1]` | Allowed host names, comma-separated. |
 | `DJANGO_CORS_ALLOWED_ORIGINS` | Loopback addresses on 5173 and 4173 | Allowed frontend origins, comma-separated. |
 | `VITE_API_URL` | Backend address based on the browser's current host | Base API URL for the frontend; append `/api/` as well. |

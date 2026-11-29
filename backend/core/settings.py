@@ -24,7 +24,9 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 # See https://docs.djangoproject.com/en/6.0/howto/deployment/checklist/
 
 # SECURITY WARNING: don't run with debug turned on in production!
-DEBUG = os.environ.get('DJANGO_DEBUG', 'true').strip().lower() in {'1', 'true', 'yes', 'on'}
+# Fail closed: DEBUG defaults to off; dev launchers (run_backend.bat)
+# opt in explicitly.
+DEBUG = os.environ.get('DJANGO_DEBUG', 'false').strip().lower() in {'1', 'true', 'yes', 'on'}
 
 # SECURITY WARNING: keep the secret key used in production secret!
 # A random per-process key is fine for local development, but in production it
@@ -198,6 +200,11 @@ REST_FRAMEWORK = {
     'DEFAULT_AUTHENTICATION_CLASSES': (
         'rest_framework_simplejwt.authentication.JWTAuthentication',
     ),
+    # Fail closed: endpoints require authentication by default; public
+    # endpoints (login, token refresh, logout) declare AllowAny explicitly.
+    'DEFAULT_PERMISSION_CLASSES': (
+        'rest_framework.permissions.IsAuthenticated',
+    ),
     # Opt-in pagination: unchanged array responses unless the client sends
     # ?page= or ?page_size= (see api.pagination).
     'DEFAULT_PAGINATION_CLASS': 'api.pagination.OptionalPageNumberPagination',
@@ -249,6 +256,25 @@ SECURE_HSTS_PRELOAD = False
 SECURE_CONTENT_TYPE_NOSNIFF = True
 SECURE_REFERRER_POLICY = 'same-origin'
 X_FRAME_OPTIONS = 'SAMEORIGIN'
+# Only these two deploy-check warnings are silenced, because both settings
+# are deliberate for the supported deployment model documented in
+# docs/production-windows.md (trusted-LAN / single-process serving, with
+# HTTPS only via a TLS-terminating reverse proxy):
+# - security.W019 (X_FRAME_OPTIONS != 'DENY'): the app previews its own
+#   uploaded PDF documents in same-origin <iframe>s (CustomerDetail /
+#   InvoiceDetail document previews); 'DENY' would break those previews,
+#   while 'SAMEORIGIN' still blocks all cross-origin framing.
+# - security.W021 (SECURE_HSTS_PRELOAD off): preload submission is
+#   effectively irreversible and is only meaningful for public, preload-
+#   eligible domains; it must stay opt-in for LAN hostnames / private
+#   deployments, so SECURE_HSTS_PRELOAD deliberately remains False above.
+# All other deploy warnings (HSTS, SSL redirect, secure cookies, ...) are
+# satisfied through the DJANGO_HTTPS / DJANGO_BEHIND_PROXY env config and
+# remain blocking in CI (`check --deploy --fail-level WARNING`).
+SILENCED_SYSTEM_CHECKS = [
+    'security.W019',
+    'security.W021',
+]
 SESSION_COOKIE_HTTPONLY = True
 SESSION_COOKIE_SAMESITE = 'Lax'
 CSRF_COOKIE_SAMESITE = 'Lax'

@@ -1,5 +1,9 @@
 import React, { useEffect, useState } from "react";
-import { expensesAPI, expenseCategoriesAPI } from "../services/api";
+import {
+  expensesAPI,
+  expenseCategoriesAPI,
+  apiErrorRawData,
+} from "../services/api";
 import PriceInput from "../components/PriceInput";
 import JalaliDatePicker from "../components/JalaliDatePicker";
 import { toJalali, toPersianKeyboard } from "../utils/persian";
@@ -265,13 +269,19 @@ const Expenses = () => {
       setModal(null);
       load();
     } catch (e) {
-      alert("خطا: " + JSON.stringify(e.response?.data || e.message));
+      alert(
+        "خطا: " +
+          JSON.stringify(
+            apiErrorRawData(e) || (e instanceof Error ? e.message : undefined),
+          ),
+      );
     } finally {
       setSaving(false);
     }
   };
 
   const handleDelete = async () => {
+    if (!deleteTarget) return;
     try {
       await expensesAPI.delete(deleteTarget.id);
       setDeleteTarget(null);

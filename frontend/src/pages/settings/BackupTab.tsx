@@ -1,5 +1,10 @@
 import { useEffect, useState } from "react";
-import { backupAPI, backupConfigAPI } from "../../services/api";
+import {
+  backupAPI,
+  backupConfigAPI,
+  apiErrorMessage,
+  apiErrorRawData,
+} from "../../services/api";
 import PasswordInput from "../../components/PasswordInput";
 import { hideWaiting, showWaiting } from "../../lib/waiting";
 import { F, Section, inp } from "./shared";
@@ -161,7 +166,7 @@ export const BackupTab = ({ isSuperuser }: { isSuperuser: boolean }) => {
               ],
             });
           } catch (error) {
-            if (error.name === "AbortError") {
+            if ((error as { name?: unknown } | null)?.name === "AbortError") {
               return;
             }
             // Fall back to the browser download when the native picker is unavailable.
@@ -196,15 +201,19 @@ export const BackupTab = ({ isSuperuser }: { isSuperuser: boolean }) => {
       }
       setTimeout(() => setBackupMsg(""), 5000);
     } catch (e) {
-      let errorData = e.response?.data;
+      let detail = apiErrorMessage(e, "detail");
+      const errorData = apiErrorRawData(e);
       if (errorData instanceof Blob) {
         try {
-          errorData = JSON.parse(await errorData.text());
+          const parsed: unknown = JSON.parse(await errorData.text());
+          if (parsed && typeof parsed === "object") {
+            const blobDetail = (parsed as { detail?: unknown }).detail;
+            if (typeof blobDetail === "string") detail = blobDetail;
+          }
         } catch {
           /* Keep the generic message. */
         }
       }
-      const detail = errorData?.detail;
       setBackupMsg(`❌ ${detail || "خطا در اجرای بکاپ"}`);
       setTimeout(() => setBackupMsg(""), 4000);
     } finally {
@@ -225,7 +234,7 @@ export const BackupTab = ({ isSuperuser }: { isSuperuser: boolean }) => {
       if (data.ok) setCloudMsg("✅ اتصال ابری برقرار است");
     } catch (e) {
       setCloudMsg(
-        `❌ ${e.response?.data?.detail || "بررسی اتصال ابری ناموفق بود"}`,
+        `❌ ${apiErrorMessage(e, "detail") || "بررسی اتصال ابری ناموفق بود"}`,
       );
     }
   };
@@ -242,7 +251,7 @@ export const BackupTab = ({ isSuperuser }: { isSuperuser: boolean }) => {
       );
     } catch (e) {
       setCloudMsg(
-        `❌ ${e.response?.data?.detail || "خواندن فهرست ابری ناموفق بود"}`,
+        `❌ ${apiErrorMessage(e, "detail") || "خواندن فهرست ابری ناموفق بود"}`,
       );
     }
   };
@@ -258,7 +267,9 @@ export const BackupTab = ({ isSuperuser }: { isSuperuser: boolean }) => {
         setBackupCfg((prev) => ({ ...prev, ...cfg }));
       }
     } catch (e) {
-      setCloudMsg(`❌ ${e.response?.data?.detail || "آپلود ابری ناموفق بود"}`);
+      setCloudMsg(
+        `❌ ${apiErrorMessage(e, "detail") || "آپلود ابری ناموفق بود"}`,
+      );
     } finally {
       hideWaiting();
     }
@@ -279,7 +290,7 @@ export const BackupTab = ({ isSuperuser }: { isSuperuser: boolean }) => {
       }
     } catch (e) {
       setCloudMsg(
-        `❌ ${e.response?.data?.detail || "بررسی فایل ابری ناموفق بود"}`,
+        `❌ ${apiErrorMessage(e, "detail") || "بررسی فایل ابری ناموفق بود"}`,
       );
     } finally {
       hideWaiting();
@@ -301,7 +312,7 @@ export const BackupTab = ({ isSuperuser }: { isSuperuser: boolean }) => {
       }
     } catch (e) {
       setCloudMsg(
-        `❌ ${e.response?.data?.detail || "بازیابی از بکاپ ابری ناموفق بود"}`,
+        `❌ ${apiErrorMessage(e, "detail") || "بازیابی از بکاپ ابری ناموفق بود"}`,
       );
     } finally {
       hideWaiting();
@@ -327,7 +338,7 @@ export const BackupTab = ({ isSuperuser }: { isSuperuser: boolean }) => {
       setBackupMsg("✅ فایل پشتیبان سالم است و برای بازیابی آماده است.");
     } catch (error) {
       setBackupMsg(
-        `❌ ${error.response?.data?.detail || "فایل انتخاب‌شده معتبر نیست."}`,
+        `❌ ${apiErrorMessage(error, "detail") || "فایل انتخاب‌شده معتبر نیست."}`,
       );
     } finally {
       hideWaiting();
@@ -348,7 +359,7 @@ export const BackupTab = ({ isSuperuser }: { isSuperuser: boolean }) => {
       window.setTimeout(() => window.location.reload(), 1200);
     } catch (error) {
       setBackupMsg(
-        `❌ ${error.response?.data?.detail || "بازیابی انجام نشد."}`,
+        `❌ ${apiErrorMessage(error, "detail") || "بازیابی انجام نشد."}`,
       );
     } finally {
       setRestoreBusy(false);

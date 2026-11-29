@@ -8,6 +8,8 @@ import {
   socialNetworksAPI,
   invoiceSettingsAPI,
   welcomeAPI,
+  apiErrorMessage,
+  apiErrorRawData,
 } from "../services/api";
 import { F, Section, inp } from "./settings/shared";
 import { ServicePackagesSection } from "./settings/ServicePackagesSection";
@@ -234,7 +236,7 @@ const Settings = () => {
     setForm((f) => ({ ...f, [k]: v }));
 
   const handleLogoChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files[0];
+    const file = e.target.files?.[0];
     if (file) {
       setLogoFile(file);
       setLogoPreview(URL.createObjectURL(file));
@@ -263,9 +265,7 @@ const Settings = () => {
       if (socialLogoInputRef.current) socialLogoInputRef.current.value = "";
     } catch (error) {
       setSocialError(
-        error.response?.data?.url?.[0] ||
-          error.response?.data?.name?.[0] ||
-          error.response?.data?.logo?.[0] ||
+        apiErrorMessage(error, "url", "name", "logo") ||
           "ذخیره شبکهٔ اجتماعی انجام نشد.",
       );
     } finally {
@@ -303,7 +303,12 @@ const Settings = () => {
       setSaved(true);
       setTimeout(() => setSaved(false), 3000);
     } catch (e) {
-      alert("خطا در ذخیره: " + JSON.stringify(e.response?.data || e.message));
+      alert(
+        "خطا در ذخیره: " +
+          JSON.stringify(
+            apiErrorRawData(e) || (e instanceof Error ? e.message : undefined),
+          ),
+      );
     } finally {
       setSaving(false);
     }
@@ -325,7 +330,7 @@ const Settings = () => {
       setInvoiceCfgMsg("✅ تنظیمات واریزی ذخیره شد");
     } catch (error) {
       setInvoiceCfgMsg(
-        error.response?.data?.detail || "❌ ذخیره تنظیمات واریزی انجام نشد",
+        apiErrorMessage(error, "detail") || "❌ ذخیره تنظیمات واریزی انجام نشد",
       );
     } finally {
       setInvoiceCfgSaving(false);
@@ -340,7 +345,9 @@ const Settings = () => {
       setWelcomeCfg(data);
       setWelcomeMsg("تنظیمات پیام خوش‌آمدگویی ذخیره شد.");
     } catch (error) {
-      setWelcomeMsg(error.response?.data?.detail || "ذخیره تنظیمات انجام نشد.");
+      setWelcomeMsg(
+        apiErrorMessage(error, "detail") || "ذخیره تنظیمات انجام نشد.",
+      );
     } finally {
       setWelcomeSaving(false);
       window.setTimeout(() => setWelcomeMsg(""), 4000);
@@ -361,7 +368,7 @@ const Settings = () => {
       setWelcomeMsg("پیام شخصی ذخیره شد.");
     } catch (error) {
       setWelcomeMsg(
-        error.response?.data?.message?.[0] || "ذخیره پیام شخصی انجام نشد.",
+        apiErrorMessage(error, "message") || "ذخیره پیام شخصی انجام نشد.",
       );
     } finally {
       setPersonalSaving(false);

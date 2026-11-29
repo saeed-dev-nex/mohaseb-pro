@@ -50,7 +50,7 @@ export const PaymentHistorySection = ({
         دریافت‌شده: {fmt(paidAmount)} · مانده: {fmt(remainingAmount)}
       </span>
     </div>
-    {payments?.length > 0 ? (
+    {payments && payments.length > 0 ? (
       <div className="space-y-2">
         {payments.map((payment) => (
           <div

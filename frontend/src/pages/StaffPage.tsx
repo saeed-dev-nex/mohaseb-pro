@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { staffAPI } from "../services/api";
+import { staffAPI, apiErrorRawData } from "../services/api";
 import { Button, PageHeader, Spinner } from "../components/ui";
 import { HardHatIcon } from "../components/icons";
 
@@ -191,13 +191,14 @@ const StaffPage = () => {
       setModal(null);
       load();
     } catch (e) {
-      alert("خطا: " + JSON.stringify(e.response?.data));
+      alert("خطا: " + JSON.stringify(apiErrorRawData(e)));
     } finally {
       setSaving(false);
     }
   };
 
   const handleDelete = async () => {
+    if (!deleteTarget) return;
     try {
       await staffAPI.delete(deleteTarget.id);
       setDeleteTarget(null);

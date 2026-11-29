@@ -211,6 +211,7 @@ const Customers = () => {
   };
 
   const handleDelete = async () => {
+    if (!deleteTarget) return;
     setDeleting(true);
     try {
       await deleteCustomer.mutateAsync(deleteTarget.id);
