@@ -11,7 +11,7 @@ from .models import (
     BusinessProfile, ExpenseCategory, Expense, Staff, VehicleType, BackupConfig,
     Cheque, InvoiceSettings, ChatMessage, SocialNetwork, UserModuleAccess
 )
-from .validators import validate_customer_documents_path, validate_customer_identifier, validate_national_code_field, validate_tax_id
+from .validators import MAX_FILE_UPLOAD_SIZE, validate_customer_documents_path, validate_customer_identifier, validate_file_size, validate_national_code_field, validate_tax_id
 from .services.money import invoice_payment_totals, final_amount, office_card_fee, compute_rounding_adjustment, MAX_INVOICE_AMOUNT, MAX_ITEM_AMOUNT
 
 
@@ -92,7 +92,7 @@ class UserSerializer(serializers.ModelSerializer):
 
 
 class DocumentSerializer(serializers.ModelSerializer):
-    file = serializers.FileField(write_only=True)
+    file = serializers.FileField(write_only=True, validators=[validate_file_size])
     file_name = serializers.SerializerMethodField()
     file_url = serializers.SerializerMethodField()
     preview_url = serializers.SerializerMethodField()
@@ -139,8 +139,8 @@ class DocumentSerializer(serializers.ModelSerializer):
         from pathlib import Path
         from zipfile import BadZipFile, ZipFile
 
-        if value.size > 20 * 1024 * 1024:
-            raise serializers.ValidationError('حداکثر حجم سند ۲۰ مگابایت است.')
+        if value.size > MAX_FILE_UPLOAD_SIZE:
+            raise serializers.ValidationError('حداکثر حجم سند ۱۰ مگابایت است.')
         extension = Path(value.name).suffix.lower()
         signatures = {
             '.pdf': (b'%PDF-',), '.jpg': (b'\xff\xd8\xff',), '.jpeg': (b'\xff\xd8\xff',),
@@ -225,7 +225,7 @@ class ChatMessageSerializer(serializers.ModelSerializer):
     sender_name = serializers.SerializerMethodField()
     recipient = serializers.PrimaryKeyRelatedField(queryset=User.objects.filter(is_active=True), required=False, allow_null=True)
     recipient_name = serializers.SerializerMethodField()
-    file = serializers.FileField(write_only=True, required=False, allow_null=True)
+    file = serializers.FileField(write_only=True, required=False, allow_null=True, validators=[validate_file_size])
     file_name = serializers.SerializerMethodField()
     file_url = serializers.SerializerMethodField()
 
@@ -255,8 +255,8 @@ class ChatMessageSerializer(serializers.ModelSerializer):
         return reverse('chat-download', args=[obj.pk], request=request)
 
     def validate_file(self, value):
-        if value and value.size > 20 * 1024 * 1024:
-            raise serializers.ValidationError('حداکثر حجم فایل پیوست ۲۰ مگابایت است.')
+        if value and value.size > MAX_FILE_UPLOAD_SIZE:
+            raise serializers.ValidationError('حداکثر حجم فایل پیوست ۱۰ مگابایت است.')
         return value
 
     def validate_text(self, value):
@@ -725,7 +725,7 @@ class DashboardStatsSerializer(serializers.Serializer):
 
 
 class SocialNetworkSerializer(serializers.ModelSerializer):
-    logo = serializers.ImageField(required=False, allow_null=True)
+    logo = serializers.ImageField(required=False, allow_null=True, validators=[validate_file_size])
     logo_url = serializers.SerializerMethodField()
 
     class Meta:
@@ -741,6 +741,7 @@ class SocialNetworkSerializer(serializers.ModelSerializer):
 
 
 class BusinessProfileSerializer(serializers.ModelSerializer):
+    logo = serializers.ImageField(required=False, allow_null=True, validators=[validate_file_size])
     logo_url = serializers.SerializerMethodField()
     social_links = SocialNetworkSerializer(many=True, read_only=True)
 

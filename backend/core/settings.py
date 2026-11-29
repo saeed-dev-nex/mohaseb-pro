@@ -166,7 +166,17 @@ from datetime import timedelta
 
 MEDIA_URL = '/media/'
 MEDIA_ROOT = os.environ.get('DJANGO_MEDIA_ROOT', BASE_DIR / 'media')
-DATA_UPLOAD_MAX_MEMORY_SIZE = int(os.environ.get('DJANGO_DATA_UPLOAD_MAX_MEMORY_SIZE', 256 * 1024 * 1024))
+# Upload limits (#39): the only uploads in this app are document scans,
+# photos and receipts, chat attachments and logos, so the defaults are
+# sized for those instead of the old 256 MiB. DATA_UPLOAD_MAX_MEMORY_SIZE
+# caps the total request body (Django raises RequestDataTooBig beyond it,
+# which surfaces as a clean 400, not a 500); the per-file limit (10 MiB)
+# is enforced separately in api.validators.validate_file_size.
+# FILE_UPLOAD_MAX_MEMORY_SIZE is only the in-memory threshold per file —
+# larger files stream to a temporary file on disk — so it stays well
+# below the request ceiling.
+DATA_UPLOAD_MAX_MEMORY_SIZE = int(os.environ.get('DJANGO_DATA_UPLOAD_MAX_MEMORY_SIZE', 25 * 1024 * 1024))
+FILE_UPLOAD_MAX_MEMORY_SIZE = int(os.environ.get('DJANGO_FILE_UPLOAD_MAX_MEMORY_SIZE', 5 * 1024 * 1024))
 
 # The frontend sends the httpOnly refresh-token cookie cross-origin
 # (dev server / LAN host -> API), which requires credentialed CORS. Origins
