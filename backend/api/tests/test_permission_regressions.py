@@ -10,10 +10,10 @@ from django.contrib.auth.models import User
 from django.test import TransactionTestCase
 from django.utils import timezone
 from rest_framework.test import APITestCase
-from rest_framework_simplejwt.tokens import AccessToken
 
 from api.consumers import ChatConsumer
 from api.models import AuditLog, BusinessProfile, Cheque, Customer, Invoice, SocialNetwork, UserModuleAccess
+from api.ws_tickets import WsTicketToken
 
 
 class PermissionRegressionTests(APITestCase):
@@ -267,7 +267,7 @@ class PermissionRegressionTests(APITestCase):
 class ChatPermissionRegressionTests(TransactionTestCase):
     def setUp(self):
         self.user = User.objects.create_user(username='socket-synthetic', password='synthetic-pass')
-        self.token = AccessToken.for_user(self.user)
+        self.token = WsTicketToken.for_user(self.user)
 
     def socket(self, token=None):
         return WebsocketCommunicator(ChatConsumer.as_asgi(), '/ws/chat/',
@@ -328,7 +328,7 @@ class ChatPermissionRegressionTests(TransactionTestCase):
                     await socket.disconnect()
                     await database_sync_to_async(User.objects.filter(pk=self.user.pk).update)(is_active=True)
 
-    async def test_socket_closes_when_access_token_expires_without_client_activity(self):
+    async def test_socket_closes_when_socket_ticket_expires_without_client_activity(self):
         self.token['exp'] = int(timezone.now().timestamp()) + 2
         socket = self.socket()
         await self.connect_and_drain(socket)

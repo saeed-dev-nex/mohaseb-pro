@@ -8,7 +8,6 @@ from django.utils import timezone
 from .alerts import ALERTS_GROUP
 from .models import ChatPresence
 from .module_access import effective_modules
-from rest_framework_simplejwt.tokens import AccessToken
 from rest_framework_simplejwt.exceptions import TokenError
 
 from .ws_tickets import WsTicketToken
@@ -17,19 +16,17 @@ from .ws_tickets import WsTicketToken
 def validate_socket_token(raw_token):
     """Validate a WebSocket subprotocol credential.
 
-    Returns the validated token (a ``WsTicketToken`` or an
-    ``AccessToken``), or ``None`` when the credential is missing,
-    malformed, expired, or of an unexpected type. Short-lived
-    ws_tickets are the preferred credential (issue #38); plain access
-    tokens stay accepted during the staged rollout — removing them is
-    the documented follow-up once all clients mint tickets.
+    Returns the validated ``WsTicketToken``, or ``None`` when the
+    credential is missing, malformed, expired, or of an unexpected
+    type. Only short-lived ws_tickets are accepted (issue #38): plain
+    access tokens were accepted during the staged rollout in 3.6.5
+    and are rejected since, so a leaked access token can never open
+    a socket.
     """
-    for token_class in (WsTicketToken, AccessToken):
-        try:
-            return token_class(raw_token)
-        except (TokenError, TypeError, ValueError):
-            continue
-    return None
+    try:
+        return WsTicketToken(raw_token)
+    except (TokenError, TypeError, ValueError):
+        return None
 
 
 class ChatConsumer(AsyncJsonWebsocketConsumer):
@@ -42,13 +39,13 @@ class ChatConsumer(AsyncJsonWebsocketConsumer):
             await self.close(code=4401)
             return
 
-        access_token = validate_socket_token(token)
-        if access_token is None:
+        socket_ticket = validate_socket_token(token)
+        if socket_ticket is None:
             await self.close(code=4401)
             return
         try:
-            self.user_id = access_token['user_id']
-            self.token_expires_at = access_token['exp']
+            self.user_id = socket_ticket['user_id']
+            self.token_expires_at = socket_ticket['exp']
         except (KeyError, TypeError, ValueError):
             await self.close(code=4401)
             return
@@ -101,12 +98,11 @@ class ChatConsumer(AsyncJsonWebsocketConsumer):
         if getattr(self, 'authorization_closed', False):
             return False
         code = None
-        # The socket is bound by the expiry of the credential it
-        # presented: an access token bounds it to 30 minutes (as
-        # before), a ws_ticket to 60 seconds. Closing at expiry is
-        # deliberate — the client's reconnect loop fetches a fresh
-        # ticket per connect, so renewal is seamless, and no socket
-        # can outlive the credential that authorized it.
+        # The socket is bound by the expiry of the ws_ticket it
+        # presented (60 seconds). Closing at expiry is deliberate —
+        # the client's reconnect loop fetches a fresh ticket per
+        # connect, so renewal is seamless, and no socket can outlive
+        # the credential that authorized it.
         if timezone.now().timestamp() >= self.token_expires_at:
             code = 4401
         elif not await self.user_can_chat(self.user_id):
@@ -170,16 +166,16 @@ class AlertsConsumer(AsyncJsonWebsocketConsumer):
         if not token:
             await self.close(code=4401)
             return
-        access_token = validate_socket_token(token)
-        if access_token is None:
+        socket_ticket = validate_socket_token(token)
+        if socket_ticket is None:
             await self.close(code=4401)
             return
         try:
             # SimpleJWT serializes the user_id claim as a string; the
             # alert payloads carry the ORM int — normalize once here so
             # the per-event identity comparison can match.
-            self.user_id = int(access_token['user_id'])
-            self.token_expires_at = access_token['exp']
+            self.user_id = int(socket_ticket['user_id'])
+            self.token_expires_at = socket_ticket['exp']
         except (KeyError, TypeError, ValueError):
             await self.close(code=4401)
             return

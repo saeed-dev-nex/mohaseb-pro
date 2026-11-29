@@ -11,9 +11,8 @@ from channels.routing import URLRouter
 from channels.testing import WebsocketCommunicator
 from django.contrib.auth import get_user_model
 from django.test import TransactionTestCase
-from rest_framework_simplejwt.tokens import AccessToken
-
 from ..alerts import notify_edit_request_created, notify_edit_request_reviewed
+from ..ws_tickets import WsTicketToken
 from ..models import Customer, Invoice, InvoiceEditRequest
 from ..routing import websocket_urlpatterns
 
@@ -34,7 +33,7 @@ class AlertsWebSocketTests(TransactionTestCase):
         )
 
     def _connect(self, user):
-        token = str(AccessToken.for_user(user))
+        token = str(WsTicketToken.for_user(user))
         return WebsocketCommunicator(
             URLRouter(websocket_urlpatterns),
             '/ws/alerts/',

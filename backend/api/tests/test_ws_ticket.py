@@ -101,6 +101,21 @@ class WsTicketConsumerTests(TransactionTestCase):
 
         asyncio.new_event_loop().run_until_complete(run())
 
+    def test_consumers_reject_a_plain_access_token(self):
+        # Since the #38 follow-up, sockets accept ws_tickets only —
+        # a plain access token (e.g. a leaked one) must not open one.
+        access = str(AccessToken.for_user(self.user))
+
+        async def run():
+            for path, protocol in (('/ws/alerts/', 'mohaseb-alerts'), ('/ws/chat/', 'mohaseb-chat')):
+                ws = self._connect(path, protocol, access)
+                connected, code = await ws.connect()
+                self.assertFalse(connected)
+                self.assertEqual(code, 4401)
+                await ws.disconnect()
+
+        asyncio.new_event_loop().run_until_complete(run())
+
     def test_consumers_reject_a_refresh_token(self):
         from rest_framework_simplejwt.tokens import RefreshToken
 
