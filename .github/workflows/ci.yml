@@ -114,3 +114,22 @@ jobs:
 
       - name: Build
         run: npm run build
+
+      # The E2E step installs the backend requirements with pip, so
+      # the job needs a hosted Python first: the runner's system
+      # Python is PEP 668 externally-managed and refuses pip installs
+      # (the backend job already uses setup-python for this reason).
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      # End-to-end suite (Playwright) against a throwaway full stack —
+      # see frontend/e2e/README.md. Added as a normal (blocking) step,
+      # but it must first be verified on a real runner via a beta push:
+      # if it fails there, fix the suite or make this step
+      # continue-on-error before merging to main.
+      - name: E2E tests
+        run: |
+          pip install -r ../backend/requirements.txt
+          npx playwright install --with-deps chromium
+          npm run test:e2e

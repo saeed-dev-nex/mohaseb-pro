@@ -222,7 +222,10 @@ REST_FRAMEWORK = {
     # Scoped throttles only apply to views that declare a throttle_scope
     # (see api.auth_views.ThrottledTokenObtainPairView for the login view).
     'DEFAULT_THROTTLE_RATES': {
-        'login': '5/min',
+        # Env-overridable only so the throwaway e2e stack can raise it
+        # (a full Playwright run performs exactly 5 logins — at the cap,
+        # any retry would 429); production keeps the 5/min default.
+        'login': os.environ.get('DJANGO_THROTTLE_LOGIN', '5/min'),
         'token_refresh': '30/min',
         # WebSocket tickets are minted on every socket (re)connect, and
         # many users can share one LAN address, so this stays generous

@@ -34,6 +34,10 @@ export default defineConfig({
       DJANGO_DB_PATH: path.join(tmpDir, "db.sqlite3"),
       DJANGO_MEDIA_ROOT: path.join(tmpDir, "media"),
       DJANGO_SERVE_FRONTEND: "true",
+      // The suite performs exactly 5 logins per run, which is the
+      // production login-throttle cap — one retry would 429. The
+      // throwaway stack raises its own cap; production is unaffected.
+      DJANGO_THROTTLE_LOGIN: "100/min",
     },
   },
 });
