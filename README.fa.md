@@ -157,7 +157,7 @@ npm run dev
 | متغیر | پیش‌فرض توسعه | توضیح |
 | --- | --- | --- |
 | `DJANGO_SECRET_KEY` | کلید تصادفی در هر اجرا | کلید خصوصی و پایدار Django را برای محیط واقعی تنظیم کنید. |
-| `DJANGO_DEBUG` | `true` | برای محیط واقعی روی `false` بگذارید. |
+| `DJANGO_DEBUG` | `false` | برای محیط واقعی روی `false` بگذارید. |
 | `DJANGO_ALLOWED_HOSTS` | `localhost,127.0.0.1,[::1]` | نام میزبان‌های مجاز، جداشده با ویرگول. |
 | `DJANGO_CORS_ALLOWED_ORIGINS` | آدرس‌های loopback روی 5173 و 4173 | مبدأهای مجاز frontend، جداشده با ویرگول. |
 | `VITE_API_URL` | نشانی backend بر اساس میزبان فعلی مرورگر | نشانی پایهٔ API برای frontend؛ `/api/` را نیز اضافه کنید. |

@@ -24,7 +24,9 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 # See https://docs.djangoproject.com/en/6.0/howto/deployment/checklist/
 
 # SECURITY WARNING: don't run with debug turned on in production!
-DEBUG = os.environ.get('DJANGO_DEBUG', 'true').strip().lower() in {'1', 'true', 'yes', 'on'}
+# Fail closed: DEBUG defaults to off; dev launchers (run_backend.bat)
+# opt in explicitly.
+DEBUG = os.environ.get('DJANGO_DEBUG', 'false').strip().lower() in {'1', 'true', 'yes', 'on'}
 
 # SECURITY WARNING: keep the secret key used in production secret!
 # A random per-process key is fine for local development, but in production it
@@ -197,6 +199,11 @@ CORS_ALLOWED_ORIGIN_REGEXES = [r'^moz-extension://[a-zA-Z0-9-]+$']
 REST_FRAMEWORK = {
     'DEFAULT_AUTHENTICATION_CLASSES': (
         'rest_framework_simplejwt.authentication.JWTAuthentication',
+    ),
+    # Fail closed: endpoints require authentication by default; public
+    # endpoints (login, token refresh, logout) declare AllowAny explicitly.
+    'DEFAULT_PERMISSION_CLASSES': (
+        'rest_framework.permissions.IsAuthenticated',
     ),
     # Opt-in pagination: unchanged array responses unless the client sends
     # ?page= or ?page_size= (see api.pagination).
