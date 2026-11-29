@@ -12,6 +12,7 @@ import {
   invoiceSettingsAPI,
   documentsAPI,
   downloadDocumentFile,
+  apiErrorMessage,
 } from "../services/api";
 import { useSelector } from "react-redux";
 import { toJalali, numberToWords } from "../utils/persian";
@@ -119,7 +120,7 @@ const InvoiceDetail = () => {
   ]);
 
   const handleApplyRounding = async () => {
-    if (!invoice) return;
+    if (!invoice || !id) return;
     setRoundingSaving(true);
     setRoundingMsg("");
     try {
@@ -222,6 +223,7 @@ const InvoiceDetail = () => {
   }, []);
 
   useEffect(() => {
+    if (!id) return;
     invoicesAPI
       .history(id)
       .then(({ data }) => setHistory(data))
@@ -230,6 +232,7 @@ const InvoiceDetail = () => {
 
   useEffect(() => {
     const refresh = () => {
+      if (!id) return;
       invoicesAPI
         .detail(id)
         .then((res) => {
@@ -247,6 +250,10 @@ const InvoiceDetail = () => {
   }, [id]);
 
   useEffect(() => {
+    if (!id) {
+      setLoading(false);
+      return;
+    }
     invoicesAPI
       .detail(id)
       .then((res) => {
@@ -265,13 +272,15 @@ const InvoiceDetail = () => {
       !currentUser?.is_superuser;
     if (!isOperatorWaiting) return undefined;
     let active = true;
-    const refresh = () =>
-      invoicesAPI
+    const refresh = () => {
+      if (!id) return;
+      return invoicesAPI
         .detail(id)
         .then((res) => {
           if (active) setInvoice(res.data);
         })
         .catch(() => {});
+    };
     window.addEventListener("mohaseb:data-changed", refresh);
     return () => {
       active = false;
@@ -432,6 +441,7 @@ const InvoiceDetail = () => {
   };
 
   const handleChangeStatus = async (newStatus: string) => {
+    if (!id) return;
     setStatusChanging(true);
     setShowStatusMenu(false);
     try {
@@ -446,13 +456,14 @@ const InvoiceDetail = () => {
     event: React.ChangeEvent<HTMLSelectElement>,
   ) => {
     const card_payment_source = event.target.value;
+    if (!id) return;
     setStatusChanging(true);
     try {
       const { data } = await invoicesAPI.patch(id, { card_payment_source });
       setInvoice(data);
     } catch (error) {
       setPaymentError(
-        error.response?.data?.detail || "ذخیره نوع کارت پرداخت انجام نشد.",
+        apiErrorMessage(error, "detail") || "ذخیره نوع کارت پرداخت انجام نشد.",
       );
     } finally {
       setStatusChanging(false);
@@ -460,6 +471,7 @@ const InvoiceDetail = () => {
   };
 
   const handleRequestEdit = async (reason: string) => {
+    if (!id) return;
     setRequestingEdit(true);
     try {
       await invoicesAPI.requestEdit(id, reason || undefined);
@@ -473,6 +485,7 @@ const InvoiceDetail = () => {
 
   const handleAddPayment = async (event: React.FormEvent) => {
     event.preventDefault();
+    if (!id) return;
     setPaymentSaving(true);
     setPaymentError("");
     try {
@@ -489,9 +502,7 @@ const InvoiceDetail = () => {
       setPaymentForm({ amount: "", method: "cash", reference: "", note: "" });
     } catch (error) {
       setPaymentError(
-        error.response?.data?.amount ||
-          error.response?.data?.detail ||
-          "ثبت پرداخت انجام نشد.",
+        apiErrorMessage(error, "amount", "detail") || "ثبت پرداخت انجام نشد.",
       );
     } finally {
       setPaymentSaving(false);
@@ -499,6 +510,7 @@ const InvoiceDetail = () => {
   };
 
   const refreshPaymentData = async () => {
+    if (!id) return;
     const [invoiceRes, historyRes] = await Promise.all([
       invoicesAPI.detail(id),
       invoicesAPI.history(id),
@@ -520,6 +532,7 @@ const InvoiceDetail = () => {
 
   const handleUpdatePayment = async (event: React.FormEvent) => {
     event.preventDefault();
+    if (!id || paymentEditId === null) return;
     setPaymentSaving(true);
     setPaymentError("");
     try {
@@ -531,8 +544,7 @@ const InvoiceDetail = () => {
       setPaymentEditId(null);
     } catch (error) {
       setPaymentError(
-        error.response?.data?.amount ||
-          error.response?.data?.detail ||
+        apiErrorMessage(error, "amount", "detail") ||
           "ویرایش پرداخت انجام نشد.",
       );
     } finally {
@@ -542,6 +554,7 @@ const InvoiceDetail = () => {
 
   const handleDeletePayment = async (payment: InvoicePayment) => {
     if (!window.confirm(`پرداخت ${fmt(payment.amount)} حذف شود؟`)) return;
+    if (!id) return;
     setPaymentSaving(true);
     setPaymentError("");
     try {
@@ -549,7 +562,9 @@ const InvoiceDetail = () => {
       await refreshPaymentData();
       if (paymentEditId === payment.id) setPaymentEditId(null);
     } catch (error) {
-      setPaymentError(error.response?.data?.detail || "حذف پرداخت انجام نشد.");
+      setPaymentError(
+        apiErrorMessage(error, "detail") || "حذف پرداخت انجام نشد.",
+      );
     } finally {
       setPaymentSaving(false);
     }
@@ -562,6 +577,7 @@ const InvoiceDetail = () => {
       )
     )
       return;
+    if (!id) return;
     setRestoringVersionId(event.id);
     try {
       const invoiceRes = await invoicesAPI.restoreVersion(id, event.id);
@@ -570,7 +586,9 @@ const InvoiceDetail = () => {
       setHistory(historyRes.data);
       setPaperSize(invoiceRes.data.paper_size || "a5");
     } catch (error) {
-      window.alert(error.response?.data?.detail || "بازیابی نسخه انجام نشد.");
+      window.alert(
+        apiErrorMessage(error, "detail") || "بازیابی نسخه انجام نشد.",
+      );
     } finally {
       setRestoringVersionId(null);
     }
@@ -609,6 +627,7 @@ const InvoiceDetail = () => {
   };
 
   const handleSavePDF = async () => {
+    if (!invoice) return;
     setExporting("pdf");
     try {
       const canvas = await captureCanvas();
@@ -654,6 +673,7 @@ const InvoiceDetail = () => {
   };
 
   const handleSaveJPG = async () => {
+    if (!invoice) return;
     setExporting("jpg");
     try {
       const canvas = await captureCanvas();
@@ -771,6 +791,7 @@ const InvoiceDetail = () => {
                   checked={Boolean(invoice.commission_paid)}
                   disabled={statusChanging}
                   onChange={async (event) => {
+                    if (!id) return;
                     setStatusChanging(true);
                     try {
                       const { data } = await invoicesAPI.markCommissionPaid(
@@ -1327,8 +1348,8 @@ const InvoiceDetail = () => {
 
           <PaymentHistorySection
             payments={invoice.payments}
-            paidAmount={invoice.paid_amount}
-            remainingAmount={invoice.remaining_amount}
+            paidAmount={invoice.paid_amount ?? 0}
+            remainingAmount={invoice.remaining_amount ?? 0}
             invoiceStatus={invoice.status}
             paymentForm={paymentForm}
             setPaymentForm={setPaymentForm}
@@ -1725,7 +1746,7 @@ const InvoiceDetail = () => {
                     تاریخ ویرایش: {editDateText}
                   </p>
                   <p className="mt-2">
-                    <StatusBadge status={priorSnapshot.status} />
+                    <StatusBadge status={priorSnapshot.status || ""} />
                   </p>
                 </div>
               </div>
@@ -1932,7 +1953,8 @@ const InvoiceDetail = () => {
                         <span>مالیات: {oldInvoice.tax || 0}٪</span>
                         <span>
                           وضعیت:{" "}
-                          {STATUS_MAP[oldInvoice.status]?.label ||
+                          {(oldInvoice.status &&
+                            STATUS_MAP[oldInvoice.status]?.label) ||
                             oldInvoice.status ||
                             "---"}
                         </span>
@@ -1986,7 +2008,7 @@ const InvoiceDetail = () => {
         commissionAmt={commissionAmt}
         finalAmount={finalAmount}
         finalAmountWords={finalAmountWords}
-        editDateText={editDateText}
+        editDateText={editDateText ?? ""}
         invoiceFields={invoiceFields}
         sheetRef={exportRef}
       />

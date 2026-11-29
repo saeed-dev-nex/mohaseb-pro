@@ -1,7 +1,12 @@
 import React, { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { useSelector } from "react-redux";
-import { usersAPI } from "../services/api";
+import {
+  usersAPI,
+  apiErrorData,
+  apiErrorMessage,
+  getApiError,
+} from "../services/api";
 import { ALL_MODULES, MODULE_LABELS, ceilingFor } from "../utils/modules";
 import PasswordInput from "../components/PasswordInput";
 import type { ModuleName } from "../utils/modules";
@@ -98,7 +103,7 @@ export default function UsersPage() {
       const res = await usersAPI.list();
       setUsers(res.data);
     } catch (e) {
-      if (e.response?.status === 403) {
+      if (getApiError(e)?.response?.status === 403) {
         setError("فقط مدیر ارشد می‌تواند به این صفحه دسترسی داشته باشد.");
       } else {
         setError("خطا در بارگذاری کاربران.");
@@ -193,7 +198,7 @@ export default function UsersPage() {
       setShowModal(false);
       load();
     } catch (e) {
-      const data = e.response?.data;
+      const data = apiErrorData(e);
       if (data?.username) setFormError("این نام کاربری قبلاً استفاده شده است.");
       else setFormError("خطا در ذخیره‌سازی. لطفاً دوباره تلاش کنید.");
     } finally {
@@ -207,7 +212,7 @@ export default function UsersPage() {
       setDeleteConfirm(null);
       load();
     } catch (e) {
-      alert(e.response?.data?.error || "خطا در حذف کاربر");
+      alert(apiErrorMessage(e, "error") || "خطا در حذف کاربر");
     }
   };
 

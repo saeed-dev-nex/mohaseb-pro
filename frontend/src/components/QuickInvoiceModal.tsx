@@ -6,6 +6,8 @@ import {
   customersAPI,
   invoiceSettingsAPI,
   vehicleTypesAPI,
+  apiErrorData,
+  getApiError,
 } from "../services/api";
 import PriceInput from "./PriceInput";
 import PlateInput from "./PlateInput";
@@ -722,7 +724,7 @@ const QuickInvoiceModal = ({
       }
       if (onSuccess) onSuccess(data);
     } catch (e) {
-      if (!e?.response) {
+      if (!getApiError(e)?.response) {
         // Network failure (offline or server unreachable): park the draft
         // in the local queue instead of losing it. It is sent
         // automatically on reconnect; the idempotency key prevents a
@@ -740,10 +742,10 @@ const QuickInvoiceModal = ({
           /* IndexedDB unavailable: fall through to the plain error */
         }
       }
-      const msg = e.response?.data;
+      const msg = apiErrorData(e);
       setError(
-        typeof msg === "object"
-          ? msg.error || JSON.stringify(msg)
+        msg
+          ? (typeof msg.error === "string" && msg.error) || JSON.stringify(msg)
           : "خطا در صدور فاکتور",
       );
     } finally {

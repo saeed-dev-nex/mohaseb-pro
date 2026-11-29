@@ -6,7 +6,7 @@ import React, {
   useState,
 } from "react";
 import { useSelector } from "react-redux";
-import { chatAPI } from "../services/api";
+import { chatAPI, apiErrorMessage } from "../services/api";
 
 type ChatUser = {
   id: number;
@@ -169,12 +169,8 @@ const Chat = () => {
       setFile(null);
       if (fileInputRef.current) fileInputRef.current.value = "";
     } catch (err) {
-      const data = err.response?.data;
       setError(
-        data?.recipient?.[0] ||
-          data?.file?.[0] ||
-          data?.text?.[0] ||
-          data?.detail ||
+        apiErrorMessage(err, "recipient", "file", "text", "detail") ||
           "ارسال پیام انجام نشد.",
       );
     } finally {

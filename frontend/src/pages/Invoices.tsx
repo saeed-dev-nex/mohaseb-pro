@@ -142,7 +142,8 @@ const Invoices = () => {
   const pageRequestRef = useRef(false);
   const initialStatus = searchParams.get("status");
   const [statusFilter, setStatusFilter] = useState<string>(
-    ["pending", "paid", "commission_paid"].includes(initialStatus)
+    initialStatus &&
+      ["pending", "paid", "commission_paid"].includes(initialStatus)
       ? initialStatus
       : initialStatus === ""
         ? ""
@@ -309,6 +310,7 @@ const Invoices = () => {
   };
 
   const handleDelete = async () => {
+    if (!deleteTarget) return;
     setDeleting(true);
     await deleteInvoice.mutateAsync(deleteTarget.id).catch(() => {});
     setDeleteTarget(null);

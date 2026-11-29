@@ -1,4 +1,5 @@
-import axios from "axios";
+import axios, { AxiosError } from "axios";
+import type { InternalAxiosRequestConfig } from "axios";
 import Cookies from "js-cookie";
 import { createAccessRefresher, resolveApiBaseURL } from "./apiConfig";
 import { queryClient } from "../lib/queryClient";
@@ -12,6 +13,58 @@ export type Id = number | string;
 export type Params = Record<string, unknown>;
 export type Payload = Record<string, unknown> | FormData;
 
+// Token-refresh success body (SimpleJWT POST token/refresh/).
+export interface TokenRefreshResponse {
+  access: string;
+}
+
+// DRF error bodies are field-keyed: field errors are string arrays,
+// non-field errors are plain strings under keys like "detail"/"error".
+export type ApiErrorData = Record<string, string | string[] | undefined>;
+
+export type ApiAxiosError = AxiosError<ApiErrorData>;
+
+// Narrow an unknown rejection to the axios error the API layer produces.
+export function getApiError(error: unknown): ApiAxiosError | undefined {
+  return axios.isAxiosError<ApiErrorData>(error) ? error : undefined;
+}
+
+// The error body as a field-keyed object, when the server sent one
+// (undefined for non-axios failures and non-object bodies).
+export function apiErrorData(error: unknown): ApiErrorData | undefined {
+  const data: unknown = getApiError(error)?.response?.data;
+  return data && typeof data === "object" && !Array.isArray(data)
+    ? (data as ApiErrorData)
+    : undefined;
+}
+
+// The raw response body of a failed request (object, string, Blob, ...),
+// for callers that stringify or inspect it themselves.
+export function apiErrorRawData(error: unknown): unknown {
+  return getApiError(error)?.response?.data;
+}
+
+// First string message among the given error-body fields, in order:
+// a field's plain string, or the first entry of its string array.
+export function apiErrorMessage(
+  error: unknown,
+  ...fields: string[]
+): string | undefined {
+  const data = getApiError(error)?.response?.data;
+  if (!data || typeof data !== "object") return undefined;
+  for (const field of fields) {
+    const value = data[field];
+    if (typeof value === "string" && value) return value;
+    if (Array.isArray(value) && typeof value[0] === "string") return value[0];
+  }
+  return undefined;
+}
+
+// Request config carrying the one-shot refresh-retry marker.
+type RetriableRequestConfig = InternalAxiosRequestConfig & {
+  _retriedAfterRefresh?: boolean;
+};
+
 export const API_BASE_URL: string = resolveApiBaseURL(
   import.meta.env.VITE_API_URL,
   window.location,
@@ -22,7 +75,7 @@ const refreshAccess = createAccessRefresher({
   getAccess: () => Cookies.get("access_token"),
   refresh: async () =>
     (
-      await axios.post(
+      await axios.post<TokenRefreshResponse>(
         `${API_BASE_URL}token/refresh/`,
         {},
         {
@@ -48,20 +101,22 @@ api.interceptors.request.use((config) => {
 // refresh call is credentialed and sends no token from JavaScript storage.
 api.interceptors.response.use(
   (response) => response,
-  async (error: any) => {
+  async (error: ApiAxiosError) => {
+    const config = error.config as RetriableRequestConfig | undefined;
     if (
       error.response?.status === 401 &&
-      !error.config?.url?.includes("token/") &&
-      !error.config?._retriedAfterRefresh
+      config &&
+      !config.url?.includes("token/") &&
+      !config._retriedAfterRefresh
     ) {
-      error.config._retriedAfterRefresh = true;
+      config._retriedAfterRefresh = true;
       try {
         const failedAccess = String(
-          error.config.headers?.Authorization || "",
+          config.headers?.Authorization || "",
         ).replace(/^Bearer /, "");
         const access = await refreshAccess(failedAccess);
-        error.config.headers.Authorization = `Bearer ${access}`;
-        return api.request(error.config);
+        config.headers.Authorization = `Bearer ${access}`;
+        return api.request(config);
       } catch {
         Cookies.remove("access_token");
         Cookies.remove("refresh_token");

@@ -711,7 +711,7 @@ const Dashboard = () => {
 
         <Card title="بیشترین خدمات" icon={<CogIcon />}>
           {(stats?.top_services || []).length > 0 ? (
-            <DonutChart data={stats.top_services} total={topSvcTotal} />
+            <DonutChart data={stats?.top_services || []} total={topSvcTotal} />
           ) : (
             <div className="flex items-center justify-center text-slate-500 text-sm h-48">
               داده‌ای موجود نیست
@@ -729,7 +729,7 @@ const Dashboard = () => {
         >
           {(stats?.top_customers || []).length > 0 ? (
             <div className="space-y-2">
-              {stats.top_customers.map((c, i) => (
+              {(stats?.top_customers || []).map((c, i) => (
                 <div
                   key={i}
                   className="flex items-center justify-between gap-2 min-w-0 bg-slate-700/30 rounded-xl p-3"
@@ -809,9 +809,9 @@ const Dashboard = () => {
             </Link>
           }
         >
-          {stats?.recent_invoices?.length > 0 ? (
+          {(stats?.recent_invoices || []).length > 0 ? (
             <div className="space-y-2">
-              {stats.recent_invoices.map((inv) => (
+              {(stats?.recent_invoices || []).map((inv) => (
                 <div
                   key={inv.id}
                   className="flex items-center justify-between gap-2 min-w-0 p-3 rounded-xl bg-slate-700/30 hover:bg-slate-700/50 transition-all group"
@@ -869,9 +869,9 @@ const Dashboard = () => {
             </Link>
           }
         >
-          {stats?.upcoming_cheques?.length > 0 ? (
+          {(stats?.upcoming_cheques || []).length > 0 ? (
             <div className="space-y-2">
-              {stats.upcoming_cheques.map((chq) => (
+              {(stats?.upcoming_cheques || []).map((chq) => (
                 <div
                   key={chq.id}
                   className="flex items-center justify-between gap-2 min-w-0 p-3 rounded-xl bg-slate-700/30 hover:bg-slate-700/50 transition-all group"

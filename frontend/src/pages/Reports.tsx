@@ -550,7 +550,7 @@ const Reports = () => {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-700/30">
-                  {report.invoices.map((inv) => {
+                  {(report.invoices || []).map((inv) => {
                     const st = STATUS_MAP[inv.status] || STATUS_MAP.draft;
                     return (
                       <tr
