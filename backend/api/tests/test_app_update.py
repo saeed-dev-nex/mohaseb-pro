@@ -71,13 +71,20 @@ def _git(cwd, *args):
 
 
 class GitUpdateStatusTests(TestCase):
+    """Release-channel status against a real git remote.
+
+    The publisher ships 3.5.0, then 3.6.0 TAGGED as v3.6.0, then one
+    more main commit with NO tag — the install must be offered
+    exactly the tagged release, never the branch tip.
+    """
+
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         base = Path(self.tmp.name)
         self.remote = base / 'remote.git'
         self.remote.mkdir()
-        _git(self.remote, 'init', '--bare', '-b', 'beta')
+        _git(self.remote, 'init', '--bare', '-b', 'main')
         publisher = base / 'publisher'
         publisher.mkdir()
         _git(publisher, 'clone', str(self.remote), '.')
@@ -85,29 +92,46 @@ class GitUpdateStatusTests(TestCase):
         (publisher / 'CHANGELOG.md').write_text(CHANGELOG_V1, encoding='utf-8')
         _git(publisher, 'add', '-A')
         _git(publisher, 'commit', '-m', 'v3.5.0')
-        _git(publisher, 'push', 'origin', 'beta')
+        _git(publisher, 'push', 'origin', 'main')
         self.install = base / 'install'
-        _git(base, 'clone', '-b', 'beta', str(self.remote), 'install')
-        # The publisher ships 3.6.0.
+        _git(base, 'clone', '-b', 'main', str(self.remote), 'install')
+        # The publisher ships 3.6.0 as a tagged release.
         (publisher / 'VERSION').write_text('3.6.0\n', encoding='utf-8')
         (publisher / 'CHANGELOG.md').write_text(CHANGELOG_V2, encoding='utf-8')
         _git(publisher, 'add', '-A')
         _git(publisher, 'commit', '-m', 'v3.6.0')
-        _git(publisher, 'push', 'origin', 'beta')
+        _git(publisher, 'tag', 'v3.6.0')
+        _git(publisher, 'push', 'origin', 'main')
+        _git(publisher, 'push', 'origin', 'v3.6.0')
+        self.release_sha = subprocess.run(
+            ['git', '-C', str(publisher), 'rev-parse', 'HEAD'],
+            check=True, capture_output=True, text=True,
+        ).stdout.strip()
+        # …and then lands an untagged work-in-progress commit on main.
+        (publisher / 'WIP.txt').write_text('not a release\n', encoding='utf-8')
+        _git(publisher, 'add', '-A')
+        _git(publisher, 'commit', '-m', 'wip')
+        _git(publisher, 'push', 'origin', 'main')
+        self.publisher = publisher
         root_patch = patch.object(app_update, 'repo_root', return_value=self.install)
         root_patch.start()
         self.addCleanup(root_patch.stop)
 
-    def test_status_reports_the_pending_update(self):
+    def test_status_reports_the_pending_release(self):
         status = app_update.get_update_status(force=True)
         self.assertTrue(status['available'], status)
         self.assertEqual(status['current_version'], '3.5.0')
         self.assertEqual(status['latest_version'], '3.6.0')
+        self.assertEqual(status['release_tag'], 'v3.6.0')
+        # Only the tagged commit counts — the untagged WIP commit on
+        # main is NOT part of the offer.
         self.assertEqual(status['behind'], 1)
+        self.assertEqual(status['remote_sha'], self.release_sha)
+        self.assertEqual(len(status['remote_sha']), 40)
         versions = [section['version'] for section in status['changes']]
-        self.assertIn('3.6.0', versions)
+        self.assertEqual(versions, ['3.6.0'])
 
-    def test_approve_writes_the_flag(self):
+    def test_approve_writes_the_flag_with_the_full_pinned_sha(self):
         ok, detail = app_update.approve_update(requested_by='admin')
         self.assertTrue(ok, detail)
         flag = self.install / 'update-approved.flag'
@@ -115,16 +139,55 @@ class GitUpdateStatusTests(TestCase):
         data = json.loads(flag.read_text(encoding='utf-8'))
         self.assertEqual(data['latest_version'], '3.6.0')
         self.assertEqual(data['requested_by'], 'admin')
-        # The flag pins the FULL commit SHA (not the 12-char display
-        # value from the status): update_project.ps1 enforces exactly
+        self.assertEqual(data['release_tag'], 'v3.6.0')
+        # The flag pins the FULL commit SHA of the release (not a
+        # 12-char display value): update_project.ps1 enforces exactly
         # this commit and rejects abbreviated pins.
-        remote_sha = subprocess.run(
-            ['git', '-C', str(self.install), 'rev-parse', 'origin/beta'],
-            check=True, capture_output=True, text=True,
-        ).stdout.strip()
-        self.assertEqual(len(remote_sha), 40)
-        self.assertEqual(data['target_sha'], remote_sha)
-        self.assertEqual(detail['target_sha'], remote_sha)
+        self.assertEqual(data['target_sha'], self.release_sha)
+        self.assertEqual(detail['target_sha'], self.release_sha)
+
+    def test_tag_off_main_is_not_a_release(self):
+        _git(self.publisher, 'checkout', '-b', 'side')
+        (self.publisher / 'SIDE.txt').write_text('side\n', encoding='utf-8')
+        _git(self.publisher, 'add', '-A')
+        _git(self.publisher, 'commit', '-m', 'side work')
+        _git(self.publisher, 'tag', 'v9.9.9')
+        _git(self.publisher, 'push', 'origin', 'side')
+        _git(self.publisher, 'push', 'origin', 'v9.9.9')
+        _git(self.publisher, 'checkout', 'main')
+        status = app_update.get_update_status(force=True)
+        self.assertEqual(status['latest_version'], '3.6.0')
+
+    def test_last_attempt_is_surfaced_from_the_state_file(self):
+        (self.install / 'update-state.json').write_text(
+            json.dumps({
+                'state': 'rolled_back', 'step': 'build',
+                'from_version': '3.5.0', 'to_version': '3.6.0',
+                'at': '2026-12-01T00:00:00Z', 'detail': 'npm failed',
+            }),
+            encoding='utf-8',
+        )
+        status = app_update.get_update_status(force=True)
+        self.assertEqual(status['last_attempt']['state'], 'rolled_back')
+        self.assertEqual(status['last_attempt']['detail'], 'npm failed')
+        quick = app_update.quick_update_status()
+        self.assertEqual(quick['last_attempt']['state'], 'rolled_back')
+
+
+class ReleaseBranchGuardTests(GitUpdateStatusTests):
+    """An install sitting on a non-release branch is shown the
+    release but cannot approve it — updates only run on main."""
+
+    def test_approve_refused_off_the_release_branch(self):
+        _git(self.install, 'checkout', '-b', 'beta')
+        status = app_update.get_update_status(force=True)
+        self.assertEqual(status['branch'], 'beta')
+        self.assertFalse(status['on_release_branch'])
+        self.assertEqual(status['behind'], 1)
+        self.assertTrue(status['reason'])
+        ok, detail = app_update.approve_update(requested_by='admin')
+        self.assertFalse(ok)
+        self.assertFalse((self.install / 'update-approved.flag').exists())
 
 
 class UpdateStatusFailureTests(SimpleTestCase):
