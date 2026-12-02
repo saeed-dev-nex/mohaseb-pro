@@ -45,6 +45,7 @@ class AppUpdateViewSet(viewsets.ViewSet):
             after={
                 'event': 'app_update_approved',
                 'latest_version': detail.get('latest_version', ''),
+                'release_tag': detail.get('release_tag', ''),
                 'target_sha': detail.get('target_sha', ''),
                 'spawned': bool(detail.get('spawned')),
             },
