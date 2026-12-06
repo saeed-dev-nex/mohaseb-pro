@@ -15,7 +15,7 @@ in the repository root.
   standard Daytona snapshots do). Beware stock Ubuntu 22.04 images: their
   `python3` is 3.10 and their `nodejs` is 12, both too old — the start script
   stops with the exact install commands (a standalone Python 3.12 via `uv`,
-  Node 20 via NodeSource), or pick a newer base image.
+  Node 20 from the official nodejs.org tarball), or pick a newer base image.
 
 ## Steps
 

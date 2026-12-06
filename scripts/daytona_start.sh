@@ -73,8 +73,9 @@ if [ "${FORCE_FRONTEND_BUILD:-}" = "1" ] || [ ! -f "$REPO_ROOT/frontend/dist/ind
   NODE_MAJOR="$(node -p 'process.versions.node.split(".")[0]' 2>/dev/null || echo 0)"
   if [ "$NODE_MAJOR" -lt 20 ]; then
     echo "ERROR: Node.js 20+ is required to build the frontend (found: $(node --version 2>/dev/null || echo none))." >&2
-    echo "On Ubuntu 22.04 (whose stock nodejs is 12) install Node 20 with:" >&2
-    echo "  curl -fsSL https://deb.nodesource.com/setup_20.x | bash - && apt-get install -y nodejs" >&2
+    echo "The official tarball works on any image — extract it over /usr/local:" >&2
+    echo "  curl -fsSLO https://nodejs.org/dist/latest-v20.x/node-v20.20.2-linux-x64.tar.xz" >&2
+    echo "  tar -xJf node-v20.20.2-linux-x64.tar.xz -C /usr/local --strip-components=1" >&2
     exit 1
   fi
   (cd "$REPO_ROOT/frontend" && npm ci && npm run build)
