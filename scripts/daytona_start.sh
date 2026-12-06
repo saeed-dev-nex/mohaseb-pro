@@ -68,6 +68,15 @@ fi
 source "$VENV/bin/activate"
 pip install -q -r "$BACKEND/requirements.txt"
 
+# Minimal images may ship no time-zone database (/usr/share/zoneinfo); the
+# app loads ZoneInfo(settings.TIME_ZONE) at boot and crashes without one.
+# The tzdata wheel is zoneinfo's official fallback — install it only when
+# the system database is actually missing.
+if ! python -c "from zoneinfo import ZoneInfo; ZoneInfo('Asia/Tehran')" 2>/dev/null; then
+  echo "No system time-zone database found; installing the tzdata fallback..."
+  pip install -q tzdata
+fi
+
 # --- Frontend build ------------------------------------------------------------
 if [ "${FORCE_FRONTEND_BUILD:-}" = "1" ] || [ ! -f "$REPO_ROOT/frontend/dist/index.html" ]; then
   NODE_MAJOR="$(node -p 'process.versions.node.split(".")[0]' 2>/dev/null || echo 0)"
