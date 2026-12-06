@@ -55,8 +55,11 @@ if [ ! -x "$VENV/bin/python" ]; then
   done
   if [ -z "$PYTHON_BIN" ]; then
     echo "ERROR: Python 3.12+ not found on this system." >&2
-    echo "On Ubuntu 22.04 (whose stock python3 is 3.10) install it with:" >&2
-    echo "  add-apt-repository -y ppa:deadsnakes/ppa && apt-get update && apt-get install -y python3.12 python3.12-venv" >&2
+    echo "On a bare Ubuntu 22.04 image (whose stock python3 is 3.10) the quickest fix is uv:" >&2
+    echo "  apt-get install -y curl && curl -LsSf https://astral.sh/uv/install.sh | sh" >&2
+    echo "  export PATH=\"\$HOME/.local/bin:\$PATH\" && uv python install 3.12" >&2
+    echo "  uv venv --seed --python 3.12 .venv   # then re-run this script" >&2
+    echo "Or use the deadsnakes PPA: add-apt-repository -y ppa:deadsnakes/ppa && apt-get update && apt-get install -y python3.12 python3.12-venv" >&2
     exit 1
   fi
   "$PYTHON_BIN" -m venv "$VENV"

@@ -14,8 +14,8 @@ in the repository root.
 - A sandbox whose image provides **Python 3.12+** and **Node.js 20+** (the
   standard Daytona snapshots do). Beware stock Ubuntu 22.04 images: their
   `python3` is 3.10 and their `nodejs` is 12, both too old — the start script
-  stops with the exact install commands (deadsnakes PPA for Python 3.12,
-  NodeSource for Node 20), or pick a newer base image.
+  stops with the exact install commands (a standalone Python 3.12 via `uv`,
+  Node 20 via NodeSource), or pick a newer base image.
 
 ## Steps
 
