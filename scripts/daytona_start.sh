@@ -32,9 +32,34 @@ BACKEND="$REPO_ROOT/backend"
 PORT="${MOHASEB_PORT:-8000}"
 
 # --- Python environment ------------------------------------------------------
+# The pinned backend requirements need Python 3.12+ (e.g. Pillow 13 has no
+# builds for older Pythons, and pip then fails with a misleading
+# "No matching distribution found"). Prefer the newest python3.x >= 3.12 on
+# PATH, and recreate a .venv that an older Python built.
 VENV="$REPO_ROOT/.venv"
+venv_python_ok() {
+  [ -x "$VENV/bin/python" ] &&
+    "$VENV/bin/python" -c 'import sys; raise SystemExit(0 if sys.version_info >= (3, 12) else 1)' 2>/dev/null
+}
+if [ -x "$VENV/bin/python" ] && ! venv_python_ok; then
+  rm -rf "$VENV"
+fi
 if [ ! -x "$VENV/bin/python" ]; then
-  python3 -m venv "$VENV"
+  PYTHON_BIN=""
+  for candidate in python3.13 python3.12 python3; do
+    if command -v "$candidate" >/dev/null 2>&1 &&
+      "$candidate" -c 'import sys; raise SystemExit(0 if sys.version_info >= (3, 12) else 1)' 2>/dev/null; then
+      PYTHON_BIN="$candidate"
+      break
+    fi
+  done
+  if [ -z "$PYTHON_BIN" ]; then
+    echo "ERROR: Python 3.12+ not found on this system." >&2
+    echo "On Ubuntu 22.04 (whose stock python3 is 3.10) install it with:" >&2
+    echo "  add-apt-repository -y ppa:deadsnakes/ppa && apt-get update && apt-get install -y python3.12 python3.12-venv" >&2
+    exit 1
+  fi
+  "$PYTHON_BIN" -m venv "$VENV"
 fi
 # shellcheck disable=SC1091
 source "$VENV/bin/activate"
@@ -42,6 +67,13 @@ pip install -q -r "$BACKEND/requirements.txt"
 
 # --- Frontend build ------------------------------------------------------------
 if [ "${FORCE_FRONTEND_BUILD:-}" = "1" ] || [ ! -f "$REPO_ROOT/frontend/dist/index.html" ]; then
+  NODE_MAJOR="$(node -p 'process.versions.node.split(".")[0]' 2>/dev/null || echo 0)"
+  if [ "$NODE_MAJOR" -lt 20 ]; then
+    echo "ERROR: Node.js 20+ is required to build the frontend (found: $(node --version 2>/dev/null || echo none))." >&2
+    echo "On Ubuntu 22.04 (whose stock nodejs is 12) install Node 20 with:" >&2
+    echo "  curl -fsSL https://deb.nodesource.com/setup_20.x | bash - && apt-get install -y nodejs" >&2
+    exit 1
+  fi
   (cd "$REPO_ROOT/frontend" && npm ci && npm run build)
 fi
 
