@@ -313,3 +313,39 @@ CSP_MODE = os.environ.get('DJANGO_CSP_MODE', 'report-only').strip().lower()
 if CSP_MODE not in {'report-only', 'enforce', 'off'}:
     CSP_MODE = 'report-only'
 BACKUP_SCHEDULER_ENABLED = os.environ.get('DJANGO_BACKUP_SCHEDULER_ENABLED', 'true').strip().lower() in {'1', 'true', 'yes', 'on'}
+
+# ---------------------------------------------------------------------------
+# Due-date reminder delivery (api.services.reminder_delivery, driven by the
+# due_reminders management command). Email is the active channel; SMS is
+# configured but deliberately NOT active yet (see below).
+#
+# Email: set DJANGO_REMINDER_EMAIL_TO and point the SMTP settings at any
+# provider — free options (Brevo's free plan, a Gmail app password) are
+# documented in docs/reminders-delivery.md. Until a real SMTP host is set,
+# the console backend stays the default, so a digest can never leave the
+# machine by accident.
+EMAIL_BACKEND = os.environ.get('DJANGO_EMAIL_BACKEND', 'django.core.mail.backends.console.EmailBackend')
+EMAIL_HOST = os.environ.get('DJANGO_EMAIL_HOST', '')
+EMAIL_PORT = int(os.environ.get('DJANGO_EMAIL_PORT', '587'))
+EMAIL_HOST_USER = os.environ.get('DJANGO_EMAIL_HOST_USER', '')
+EMAIL_HOST_PASSWORD = os.environ.get('DJANGO_EMAIL_HOST_PASSWORD', '')
+EMAIL_USE_TLS = os.environ.get('DJANGO_EMAIL_USE_TLS', 'true').strip().lower() in {'1', 'true', 'yes', 'on'}
+EMAIL_USE_SSL = _env_flag('DJANGO_EMAIL_USE_SSL')
+DEFAULT_FROM_EMAIL = os.environ.get('DJANGO_DEFAULT_FROM_EMAIL', 'mohaseb-pro@localhost')
+REMINDER_EMAIL_TO = os.environ.get('DJANGO_REMINDER_EMAIL_TO', '').strip()
+
+# SMS: the provider configuration is in place so that activation later is a
+# pure config change, but while DJANGO_SMS_PROVIDER is empty (the default)
+# the SMS channel stays off and no SMS is ever attempted.
+SMS_PROVIDER = os.environ.get('DJANGO_SMS_PROVIDER', '').strip().lower()
+SMS_API_KEY = os.environ.get('DJANGO_SMS_API_KEY', '')
+SMS_SENDER = os.environ.get('DJANGO_SMS_SENDER', '')
+REMINDER_SMS_TO = os.environ.get('DJANGO_REMINDER_SMS_TO', '').strip()
+
+# Bale: a free messenger channel next to email/SMS. Create a bot with
+# @botfather inside Bale and set its token here; while DJANGO_BALE_BOT_TOKEN
+# is empty (the default) the channel stays off and no request is attempted.
+# DJANGO_REMINDER_BALE_CHAT_ID is the owner's chat id for the digest (the
+# owner must have started the bot once for delivery to work).
+BALE_BOT_TOKEN = os.environ.get('DJANGO_BALE_BOT_TOKEN', '').strip()
+REMINDER_BALE_CHAT_ID = os.environ.get('DJANGO_REMINDER_BALE_CHAT_ID', '').strip()

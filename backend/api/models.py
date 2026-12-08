@@ -566,6 +566,8 @@ class BusinessProfile(models.Model):
     footer_text = models.CharField(max_length=500, blank=True, verbose_name='متن پاورقی فاکتور')
     tax_id = models.CharField(max_length=50, blank=True, verbose_name='شناسه مالیاتی')
     customer_documents_path = models.CharField(max_length=500, blank=True, default='', verbose_name='مسیر ذخیره‌سازی مدارک مشتریان')
+    bale_bot_address = models.CharField(max_length=200, blank=True, verbose_name='آدرس ربات بله')
+    show_bale_qr_on_invoice = models.BooleanField(default=False, verbose_name='چاپ QR ربات بله روی فاکتور')
 
     class Meta:
         verbose_name = 'پروفایل کسب‌وکار'

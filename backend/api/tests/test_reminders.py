@@ -1,13 +1,17 @@
 """Stage 4: due-date reminders digest, command, webhook and tax-id validation."""
 
 import io
+import json
+import urllib.error
 from datetime import date, timedelta
 from decimal import Decimal
 from unittest import mock
 
 from django.contrib.auth.models import User
+from django.core import mail
 from django.core.cache import cache
 from django.core.management import call_command
+from django.test import override_settings
 from rest_framework.test import APITestCase
 
 from api.models import Cheque, Customer, Invoice, InvoicePayment
@@ -149,3 +153,151 @@ class TaxIdValidationTests(APITestCase):
         response = self.client.post('/api/customers/', {'name': 'بدون شناسه', 'national_id': ''}, format='json')
         self.assertEqual(response.status_code, 201, response.content)
         self.assertIsNone(response.data['national_id'])
+
+
+class ReminderDeliveryTests(RemindersSeed):
+    """Email is the active delivery channel; SMS stays off until configured."""
+
+    def test_email_delivered_via_locmem(self):
+        out = io.StringIO()
+        with override_settings(
+            REMINDER_EMAIL_TO='owner@example.test',
+            EMAIL_BACKEND='django.core.mail.backends.locmem.EmailBackend',
+        ):
+            call_command('due_reminders', '--email', stdout=out)
+        self.assertEqual(len(mail.outbox), 1)
+        message = mail.outbox[0]
+        self.assertEqual(message.to, ['owner@example.test'])
+        self.assertIn('یادآوری سررسید', message.subject)
+        self.assertIn(self.due_soon.invoice_number, message.body)
+        self.assertIn('Email delivered', out.getvalue())
+
+    def test_email_skipped_without_recipient(self):
+        out = io.StringIO()
+        with override_settings(
+            REMINDER_EMAIL_TO='',
+            EMAIL_BACKEND='django.core.mail.backends.locmem.EmailBackend',
+        ):
+            call_command('due_reminders', '--email', stdout=out)
+        self.assertEqual(len(mail.outbox), 0)
+        self.assertIn('Email skipped', out.getvalue())
+
+    def test_email_failure_does_not_break_command(self):
+        out, err = io.StringIO(), io.StringIO()
+        with override_settings(REMINDER_EMAIL_TO='owner@example.test'):
+            with mock.patch(
+                'api.services.reminder_delivery.send_mail', side_effect=OSError('smtp down')
+            ):
+                call_command('due_reminders', '--email', stdout=out, stderr=err)
+        self.assertIn('یادآوری سررسید', out.getvalue())
+        self.assertIn('Email delivery failed', err.getvalue())
+
+    def test_sms_disabled_by_default(self):
+        out = io.StringIO()
+        with mock.patch('api.services.reminder_delivery.urllib.request.urlopen') as opener:
+            call_command('due_reminders', '--sms', stdout=out)
+        self.assertFalse(opener.called)
+        self.assertIn('SMS skipped', out.getvalue())
+        self.assertIn('SMS channel is off', out.getvalue())
+
+    def test_sms_kavenegar_when_configured(self):
+        out = io.StringIO()
+
+        class FakeSmsResponse:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                return False
+
+            def read(self):
+                return json.dumps({'return': {'status': 200}}).encode('utf-8')
+
+        with override_settings(
+            SMS_PROVIDER='kavenegar', SMS_API_KEY='test-key',
+            SMS_SENDER='', REMINDER_SMS_TO='09120000000',
+        ):
+            with mock.patch(
+                'api.services.reminder_delivery.urllib.request.urlopen',
+                return_value=FakeSmsResponse(),
+            ) as opener:
+                call_command('due_reminders', '--sms', stdout=out)
+        self.assertTrue(opener.called)
+        request = opener.call_args[0][0]
+        self.assertIn('api.kavenegar.com/v1/test-key/sms/send.json', request.full_url)
+        self.assertIn('SMS delivered', out.getvalue())
+
+    def test_sms_failure_does_not_break_command(self):
+        out, err = io.StringIO(), io.StringIO()
+        with override_settings(
+            SMS_PROVIDER='kavenegar', SMS_API_KEY='test-key',
+            SMS_SENDER='', REMINDER_SMS_TO='09120000000',
+        ):
+            with mock.patch(
+                'api.services.reminder_delivery.urllib.request.urlopen',
+                side_effect=OSError('down'),
+            ):
+                call_command('due_reminders', '--sms', stdout=out, stderr=err)
+        self.assertIn('یادآوری سررسید', out.getvalue())
+        self.assertIn('SMS delivery failed', err.getvalue())
+
+    def test_bale_disabled_without_token(self):
+        out = io.StringIO()
+        with override_settings(BALE_BOT_TOKEN='', REMINDER_BALE_CHAT_ID='2079'):
+            with mock.patch('api.services.bale_bot.urllib.request.urlopen') as opener:
+                call_command('due_reminders', '--bale', stdout=out)
+        self.assertFalse(opener.called)
+        self.assertIn('Bale skipped', out.getvalue())
+        self.assertIn('Bale channel is off', out.getvalue())
+
+    def test_bale_skipped_without_chat_id(self):
+        out = io.StringIO()
+        with override_settings(BALE_BOT_TOKEN='test-token', REMINDER_BALE_CHAT_ID=''):
+            with mock.patch('api.services.bale_bot.urllib.request.urlopen') as opener:
+                call_command('due_reminders', '--bale', stdout=out)
+        self.assertFalse(opener.called)
+        self.assertIn('Bale skipped', out.getvalue())
+        self.assertIn('DJANGO_REMINDER_BALE_CHAT_ID', out.getvalue())
+
+    def test_bale_delivered_when_configured(self):
+        out = io.StringIO()
+
+        class FakeBaleResponse:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                return False
+
+            def read(self):
+                return json.dumps({'ok': True, 'result': {'message_id': 1}}).encode('utf-8')
+
+        with override_settings(BALE_BOT_TOKEN='test-token', REMINDER_BALE_CHAT_ID='2079'):
+            with mock.patch(
+                'api.services.bale_bot.urllib.request.urlopen',
+                return_value=FakeBaleResponse(),
+            ) as opener:
+                call_command('due_reminders', '--bale', stdout=out)
+        self.assertTrue(opener.called)
+        request = opener.call_args[0][0]
+        self.assertTrue(request.full_url.endswith('/sendMessage'))
+        self.assertIn('tapi.bale.ai/bot', request.full_url)
+        payload = json.loads(request.data.decode('utf-8'))
+        self.assertEqual(payload['chat_id'], '2079')
+        self.assertIn('یادآوری سررسید', payload['text'])
+        self.assertIn('Bale delivered', out.getvalue())
+
+    def test_bale_failure_does_not_break_command_or_leak_token(self):
+        out, err = io.StringIO(), io.StringIO()
+        http_error = urllib.error.HTTPError(
+            'https://tapi.bale.ai/bottest-token/sendMessage', 404, 'Not Found', None, None
+        )
+        with override_settings(BALE_BOT_TOKEN='test-token', REMINDER_BALE_CHAT_ID='2079'):
+            with mock.patch(
+                'api.services.bale_bot.urllib.request.urlopen', side_effect=http_error
+            ):
+                call_command('due_reminders', '--bale', stdout=out, stderr=err)
+        self.assertIn('یادآوری سررسید', out.getvalue())
+        self.assertIn('Bale delivery failed', err.getvalue())
+        self.assertIn('HTTP 404', err.getvalue())
+        self.assertNotIn('test-token', err.getvalue())

@@ -72,6 +72,8 @@ export type BusinessProfile = {
   address?: string | null;
   website?: string | null;
   footer_text?: string | null;
+  bale_bot_address?: string | null;
+  show_bale_qr_on_invoice?: boolean;
   logo_url?: string | null;
   social_links?: {
     id: number;
