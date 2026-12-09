@@ -27,6 +27,7 @@ type ProfileForm = {
   address: string;
   website: string;
   footer_text: string;
+  bale_bot_address: string;
   tax_id: string;
   customer_documents_path: string;
 };
@@ -88,9 +89,11 @@ const Settings = () => {
     address: "",
     website: "",
     footer_text: "",
+    bale_bot_address: "",
     tax_id: "",
     customer_documents_path: "",
   });
+  const [showBaleQr, setShowBaleQr] = useState(false);
   const [logoPreview, setLogoPreview] = useState<string | null>(null);
   const [logoFile, setLogoFile] = useState<File | null>(null);
   const [loading, setLoading] = useState(true);
@@ -216,9 +219,11 @@ const Settings = () => {
             address: profile.address || "",
             website: profile.website || "",
             footer_text: profile.footer_text || "",
+            bale_bot_address: profile.bale_bot_address || "",
             tax_id: profile.tax_id || "",
             customer_documents_path: profile.customer_documents_path || "",
           });
+          setShowBaleQr(!!profile.show_bale_qr_on_invoice);
           setSocialLinks(profile.social_links || []);
           if (profile.logo_url) setLogoPreview(profile.logo_url);
         }
@@ -297,6 +302,7 @@ const Settings = () => {
     Object.entries(form).forEach(([k, v]) => {
       if (k !== "customer_documents_path" || isSuperuser) fd.append(k, v);
     });
+    fd.append("show_bale_qr_on_invoice", showBaleQr ? "true" : "false");
     if (logoFile) fd.append("logo", logoFile);
     try {
       await profileAPI.update(fd);
@@ -996,6 +1002,36 @@ const Settings = () => {
                   placeholder="مثال: از اعتماد شما سپاسگزاریم. برای پیگیری سفارش با شماره زیر تماس بگیرید."
                 />
               </F>
+            </Section>
+          )}
+
+          {/* Bale bot QR on the printed invoice */}
+          {activeTab === "invoice" && (
+            <Section title="ربات بله روی فاکتور" icon="🤖">
+              <div className="space-y-3">
+                <F label="آدرس ربات بله (مثال: https://ble.ir/shopbot)">
+                  <input
+                    className={inp}
+                    dir="ltr"
+                    value={form.bale_bot_address}
+                    onChange={(e) => set("bale_bot_address", e.target.value)}
+                    placeholder="https://ble.ir/shopbot"
+                  />
+                </F>
+                <label className="flex items-center gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    checked={showBaleQr}
+                    onChange={(e) => setShowBaleQr(e.target.checked)}
+                  />
+                  چاپ QR ربات بله در پایین فاکتور فروش، همراه با متن راهنمای نصب
+                  بله
+                </label>
+                <p className="text-xs text-slate-400">
+                  مشتری با اسکن این کد به ربات فروشگاه می‌رسد و می‌تواند نسخهٔ
+                  الکترونیک فاکتور خود را دریافت کند.
+                </p>
+              </div>
             </Section>
           )}
 

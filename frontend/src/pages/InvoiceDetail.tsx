@@ -15,6 +15,7 @@ import {
   apiErrorMessage,
 } from "../services/api";
 import { useSelector } from "react-redux";
+import QRCode from "react-qr-code";
 import { toJalali, numberToWords } from "../utils/persian";
 import { computeRoundingAdjustment } from "../utils/money";
 import { fmt, persianDate } from "./invoice-detail/format";
@@ -62,6 +63,13 @@ type PendingDocument = {
 };
 
 // ─── Main Component ───────────────────────────────────────────
+const baleBotUrl = (address?: string | null): string => {
+  const value = (address || "").trim();
+  if (!value) return "";
+  if (/^https?:\/\//i.test(value)) return value;
+  return `https://ble.ir/${value.replace(/^@+/, "")}`;
+};
+
 const InvoiceDetail = () => {
   const { id } = useParams();
   const navigate = useNavigate();
@@ -1683,6 +1691,30 @@ const InvoiceDetail = () => {
               ))}
             </div>
           )}
+          {profile?.show_bale_qr_on_invoice &&
+            baleBotUrl(profile?.bale_bot_address) && (
+              <div className="mt-3 flex items-center justify-center gap-3 font-normal">
+                <div className="rounded border border-gray-300 bg-white p-1">
+                  <QRCode
+                    value={baleBotUrl(profile?.bale_bot_address)}
+                    size={76}
+                  />
+                </div>
+                <div className="text-right text-xs leading-5 text-gray-700">
+                  <div className="font-semibold">
+                    نسخهٔ الکترونیک فاکتور در بله
+                  </div>
+                  <div>
+                    پیام‌رسان «بله» را نصب کنید و این کد را اسکن کنید؛ سپس
+                    شمارهٔ فاکتور را برای ربات بفرستید تا نسخهٔ فاکتور را دریافت
+                    کنید.
+                  </div>
+                  <div dir="ltr" className="text-left">
+                    {baleBotUrl(profile?.bale_bot_address)}
+                  </div>
+                </div>
+              </div>
+            )}
         </div>
       </div>
       <RequestEditModal

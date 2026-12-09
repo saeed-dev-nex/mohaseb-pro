@@ -75,7 +75,7 @@ class BusinessProfileAdmin(admin.ModelAdmin):
             'classes': ('collapse',)
         }),
         ('فاکتور', {
-            'fields': ('footer_text',),
+            'fields': ('footer_text', 'bale_bot_address', 'show_bale_qr_on_invoice'),
         }),
     )
 

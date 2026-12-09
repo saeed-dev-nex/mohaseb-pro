@@ -788,7 +788,8 @@ class BusinessProfileSerializer(serializers.ModelSerializer):
         fields = [
             'name', 'subtitle', 'logo', 'logo_url', 'phone', 'mobile',
             'address', 'website', 'instagram', 'telegram',
-            'footer_text', 'tax_id', 'customer_documents_path', 'social_links'
+            'footer_text', 'tax_id', 'customer_documents_path', 'social_links',
+            'bale_bot_address', 'show_bale_qr_on_invoice'
         ]
 
     def get_logo_url(self, obj):
