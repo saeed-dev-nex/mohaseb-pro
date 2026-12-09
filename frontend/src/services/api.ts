@@ -226,7 +226,10 @@ export const invoicesAPI = {
   quickCreate: (data: Payload) => api.post("invoices/quick_create/", data),
   requestEdit: (id: Id, reason?: string) =>
     api.post(`invoices/${id}/request-edit/`, reason ? { reason } : {}),
-  editRequests: () => api.get("invoices/edit-requests/"),
+  editRequests: (status?: string) =>
+    api.get("invoices/edit-requests/", {
+      params: status ? { status } : {},
+    }),
   reviewEditRequest: (invoiceId: Id, requestId: Id, decision: string) =>
     api.post(`invoices/${invoiceId}/review-edit-request/`, {
       request_id: requestId,

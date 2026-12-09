@@ -36,6 +36,7 @@ export type InvoiceData = {
   customer_name?: string | null;
   date: string;
   created_at?: string | null;
+  paid_at?: string | null;
   due_date?: string | null;
   paper_size?: string;
   card_payment_source?: string | null;

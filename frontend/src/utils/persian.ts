@@ -460,3 +460,54 @@ export function toPersianKeyboard(str: string | null | undefined): string {
     .map((char) => QWERTY_TO_PERSIAN[char] || char)
     .join("");
 }
+
+// Reverse of QWERTY_TO_PERSIAN: the Latin key behind each Persian
+// character. First occurrence wins — the map lists lowercase keys
+// first, so ambiguous Persian letters resolve to the VIN letter
+// (e.g. «د» is N, «پ» is M).
+const PERSIAN_TO_QWERTY: Record<string, string> = (() => {
+  const reverse: Record<string, string> = {};
+  for (const [latin, persian] of Object.entries(QWERTY_TO_PERSIAN)) {
+    if (!(persian in reverse)) reverse[persian] = latin;
+  }
+  return reverse;
+})();
+
+const PERSIAN_DIGITS_TO_LATIN: Record<string, string> = {
+  "۰": "0",
+  "۱": "1",
+  "۲": "2",
+  "۳": "3",
+  "۴": "4",
+  "۵": "5",
+  "۶": "6",
+  "۷": "7",
+  "۸": "8",
+  "۹": "9",
+  "٠": "0",
+  "١": "1",
+  "٢": "2",
+  "٣": "3",
+  "٤": "4",
+  "٥": "5",
+  "٦": "6",
+  "٧": "7",
+  "٨": "8",
+  "٩": "9",
+};
+
+/**
+ * Map Persian-keyboard characters back to their Latin QWERTY keys, so
+ * text typed while the keyboard is in Persian (e.g. a VIN) still comes
+ * out as Latin. Characters with no mapping pass through unchanged.
+ */
+export function toLatinKeyboard(str: string | null | undefined): string {
+  if (!str) return "";
+  return str
+    .split("")
+    .map(
+      (char) =>
+        PERSIAN_TO_QWERTY[char] ?? PERSIAN_DIGITS_TO_LATIN[char] ?? char,
+    )
+    .join("");
+}

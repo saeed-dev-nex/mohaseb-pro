@@ -1,5 +1,6 @@
 import PlateInput from "./PlateInput";
 import SearchableSelect from "./SearchableSelect";
+import { VinInput } from "./VinInput";
 import { Field, Section, inputCls } from "./FormSection";
 import { MOTO_BRANDS, isMotoPlate } from "../lib/vehicle";
 import {
@@ -95,17 +96,16 @@ export const VehicleInfoFields = ({
           </div>
         )}
 
-        {/* VIN */}
-        <Field label="شماره شاسی (VIN)">
-          <input
-            type="text"
-            placeholder="17 کاراکتر"
+        {/* VIN: 17 separate boxes, always Latin capitals (see VinInput). */}
+        <Field label="شماره شاسی (VIN)" className="md:col-span-2">
+          <VinInput
             value={values.vehicle_vin}
-            onChange={(e) => onFieldChange("vehicle_vin", e.target.value)}
-            className={inputCls}
-            dir="ltr"
-            maxLength={17}
+            onChange={(v) => onFieldChange("vehicle_vin", v)}
           />
+          <p className="mt-1.5 text-[11px] text-slate-500">
+            ۱۷ کاراکتر انگلیسی با حروف بزرگ — با هر زبانی تایپ شود انگلیسی ثبت
+            می‌شود؛ چسباندن VIN کامل به‌صورت خودکار در مربع‌ها می‌نشیند.
+          </p>
         </Field>
 
         {/* Vehicle / Moto Type */}
