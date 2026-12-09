@@ -17,6 +17,7 @@ const Customers = lazy(() => import("./pages/Customers"));
 const CustomerDetail = lazy(() => import("./pages/CustomerDetail"));
 const Services = lazy(() => import("./pages/Services"));
 const Invoices = lazy(() => import("./pages/Invoices"));
+const EditRequestsPage = lazy(() => import("./pages/EditRequestsPage"));
 const InvoiceForm = lazy(() => import("./pages/InvoiceForm"));
 const InvoiceDetail = lazy(() => import("./pages/InvoiceDetail"));
 const Reports = lazy(() => import("./pages/Reports"));
@@ -64,6 +65,17 @@ const ModuleRoute = ({
 }) => {
   const currentUser = useSelector((state: any) => state.auth.currentUser);
   return hasModule(currentUser, module) ? (
+    children
+  ) : (
+    <Navigate to="/" replace />
+  );
+};
+
+// Manager-only pages (is_staff / is_superuser — the same rule the
+// backend applies on the edit-requests API).
+const ManagerRoute = ({ children }: { children: ReactNode }) => {
+  const currentUser = useSelector((state: any) => state.auth.currentUser);
+  return currentUser?.is_staff || currentUser?.is_superuser ? (
     children
   ) : (
     <Navigate to="/" replace />
@@ -142,6 +154,16 @@ function App() {
               element={
                 <ModuleRoute module="invoices">
                   <InvoiceForm />
+                </ModuleRoute>
+              }
+            />
+            <Route
+              path="invoices/edit-requests"
+              element={
+                <ModuleRoute module="invoices">
+                  <ManagerRoute>
+                    <EditRequestsPage />
+                  </ManagerRoute>
                 </ModuleRoute>
               }
             />

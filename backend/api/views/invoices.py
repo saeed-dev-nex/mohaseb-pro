@@ -86,10 +86,12 @@ class InvoiceViewSet(viewsets.ModelViewSet):
         updated_invoice = serializer.save()
         if updated_invoice.status == 'paid' and not was_paid:
             updated_invoice.paid_by = self.request.user
-            updated_invoice.save(update_fields=['paid_by', 'updated_at'])
+            updated_invoice.paid_at = timezone.now()
+            updated_invoice.save(update_fields=['paid_by', 'paid_at', 'updated_at'])
         elif updated_invoice.status != 'paid' and was_paid:
             updated_invoice.paid_by = None
-            updated_invoice.save(update_fields=['paid_by', 'updated_at'])
+            updated_invoice.paid_at = None
+            updated_invoice.save(update_fields=['paid_by', 'paid_at', 'updated_at'])
         if edit_request:
             edit_request.status = 'used'
             edit_request.used_at = timezone.now()
@@ -101,6 +103,7 @@ class InvoiceViewSet(viewsets.ModelViewSet):
         invoice = serializer.save(
             created_by=self.request.user,
             paid_by=self.request.user if serializer.validated_data.get('status') == 'paid' else None,
+            paid_at=timezone.now() if serializer.validated_data.get('status') == 'paid' else None,
         )
         record_audit(user=self.request.user, instance=invoice, action='create', after=snapshot(invoice))
 
@@ -116,6 +119,10 @@ class InvoiceViewSet(viewsets.ModelViewSet):
         customer_name = self.request.query_params.get('customer_name', '')
         payment_source = self.request.query_params.get('payment_source', '')
         vehicle_plate = self.request.query_params.get('vehicle_plate', '')
+        vehicle_model = self.request.query_params.get('vehicle_model', '')
+        vehicle_type = self.request.query_params.get('vehicle_type', '')
+        item_service = self.request.query_params.get('item_service', '')
+        item_amount = self.request.query_params.get('item_amount', '')
         search = self.request.query_params.get('search', '')
         date_from = self.request.query_params.get('date_from', '')
         date_to = self.request.query_params.get('date_to', '')
@@ -143,6 +150,22 @@ class InvoiceViewSet(viewsets.ModelViewSet):
             qs = qs.filter(card_payment_source=payment_source)
         if vehicle_plate:
             qs = qs.filter(vehicle_plate__icontains=vehicle_plate)
+        if vehicle_model:
+            qs = qs.filter(vehicle_model__icontains=vehicle_model)
+        if vehicle_type:
+            qs = qs.filter(vehicle_type__iexact=vehicle_type)
+        if item_service or item_amount:
+            # Search inside invoice lines: an invoice matches when one of
+            # its items is the chosen service and (when given) its paid
+            # amount (main_price, «مبلغ پرداختی») equals the amount.
+            if item_service:
+                qs = qs.filter(items__service_id=item_service)
+            if item_amount:
+                try:
+                    qs = qs.filter(items__main_price=int(item_amount))
+                except (TypeError, ValueError):
+                    pass
+            qs = qs.distinct()
         if search:
             qs = qs.filter(
                 Q(invoice_number__icontains=search) |
@@ -219,7 +242,32 @@ class InvoiceViewSet(viewsets.ModelViewSet):
         payer_users = User.objects.filter(id__in=payer_ids).order_by('username')
         payers = [{'id': user.id, 'name': user.get_full_name() or user.username} for user in payer_users]
         can_see_issuers = request.user.is_staff or request.user.is_superuser
-        return Response({'issuers': users_for('created_by') if can_see_issuers else [], 'payers': payers})
+        # Vehicle type/model options come from the database: the distinct
+        # values actually used on invoices, plus the registered types.
+        vehicle_types = set(
+            Invoice.objects.exclude(vehicle_type__isnull=True)
+            .exclude(vehicle_type='')
+            .values_list('vehicle_type', flat=True)
+        )
+        vehicle_types.update(
+            VehicleType.objects.values_list('name', flat=True)
+        )
+        vehicle_models = sorted(
+            value for value in Invoice.objects.exclude(vehicle_model__isnull=True)
+            .exclude(vehicle_model='')
+            .values_list('vehicle_model', flat=True).distinct()
+        )
+        services = [
+            {'id': service.id, 'title': service.title}
+            for service in Service.objects.filter(is_active=True).order_by('title')
+        ]
+        return Response({
+            'issuers': users_for('created_by') if can_see_issuers else [],
+            'payers': payers,
+            'vehicle_types': sorted(vehicle_types),
+            'vehicle_models': vehicle_models,
+            'services': services,
+        })
 
     @action(detail=True, methods=['post'])
     @transaction.atomic
@@ -234,6 +282,7 @@ class InvoiceViewSet(viewsets.ModelViewSet):
         invoice.status = 'paid'
         if not was_paid:
             invoice.paid_by = request.user
+            invoice.paid_at = timezone.now()
         invoice.save()
         record_audit(user=request.user, instance=invoice, action='payment', before=before, after={**snapshot(invoice), 'payment': InvoicePaymentSerializer(payment).data if payment else None})
         return Response({'status': 'paid', 'message': 'فاکتور به عنوان پرداخت شده ثبت شد'})
@@ -267,7 +316,9 @@ class InvoiceViewSet(viewsets.ModelViewSet):
                 invoice.status = 'paid'
                 if not was_paid:
                     invoice.paid_by = request.user
-                invoice.save(update_fields=['status', 'paid_by', 'updated_at'])
+                if invoice.paid_at is None:
+                    invoice.paid_at = payment.paid_at or timezone.now()
+                invoice.save(update_fields=['status', 'paid_by', 'paid_at', 'updated_at'])
             record_audit(user=request.user, instance=invoice, action='payment', before=before, after={**snapshot(invoice), 'payment': InvoicePaymentSerializer(payment).data})
         return Response(InvoicePaymentSerializer(payment).data, status=201)
 
@@ -307,7 +358,12 @@ class InvoiceViewSet(viewsets.ModelViewSet):
                     invoice.paid_by = request.user
                 elif invoice.status != 'paid':
                     invoice.paid_by = None
-                invoice.save(update_fields=['status', 'paid_by', 'updated_at'])
+                if invoice.status == 'paid' and invoice.paid_at is None:
+                    latest = invoice.payments.order_by('-paid_at', '-id').first()
+                    invoice.paid_at = latest.paid_at if latest else timezone.now()
+                elif invoice.status != 'paid':
+                    invoice.paid_at = None
+                invoice.save(update_fields=['status', 'paid_by', 'paid_at', 'updated_at'])
 
             record_audit(
                 user=request.user,
@@ -374,8 +430,10 @@ class InvoiceViewSet(viewsets.ModelViewSet):
                 setattr(invoice, field, value)
         if invoice.status == 'paid' and before.get('status') != 'paid':
             invoice.paid_by = request.user
+            invoice.paid_at = timezone.now()
         elif invoice.status != 'paid':
             invoice.paid_by = None
+            invoice.paid_at = None
         customer_id = previous.get('customer')
         invoice.customer_id = customer_id if Customer.objects.filter(pk=customer_id).exists() else None
         invoice.save()
@@ -425,9 +483,11 @@ class InvoiceViewSet(viewsets.ModelViewSet):
         invoice.status = new_status
         if new_status == 'paid' and not was_paid:
             invoice.paid_by = request.user
+            invoice.paid_at = timezone.now()
         elif new_status != 'paid':
             invoice.paid_by = None
-        invoice.save(update_fields=['status', 'paid_by', 'updated_at'])
+            invoice.paid_at = None
+        invoice.save(update_fields=['status', 'paid_by', 'paid_at', 'updated_at'])
         record_audit(user=request.user, instance=invoice, action='update', before=before, after=snapshot(invoice))
         serializer = self.get_serializer(invoice)
         return Response(serializer.data)
@@ -461,15 +521,33 @@ class InvoiceViewSet(viewsets.ModelViewSet):
     def edit_requests(self, request):
         if not (request.user.is_staff or request.user.is_superuser):
             return Response({'detail': 'فقط مدیران می‌توانند درخواست‌ها را بررسی کنند.'}, status=403)
-        requests = InvoiceEditRequest.objects.filter(status='pending').select_related('invoice', 'invoice__customer', 'requested_by').order_by('created_at')
+        # ?status=pending (default, back-compat) | reviewed | all |
+        # a single status (approved / rejected / used).
+        status_filter = request.query_params.get('status', 'pending')
+        requests = InvoiceEditRequest.objects.select_related(
+            'invoice', 'invoice__customer', 'requested_by', 'reviewed_by'
+        ).order_by('-created_at')
+        if status_filter == 'reviewed':
+            requests = requests.filter(status__in=['approved', 'rejected', 'used'])
+        elif status_filter == 'all':
+            pass
+        elif status_filter in dict(InvoiceEditRequest.STATUS_CHOICES):
+            requests = requests.filter(status=status_filter)
+        else:
+            requests = requests.filter(status='pending')
         return Response([{
             'id': item.id,
             'invoice_id': item.invoice_id,
             'invoice_number': item.invoice.invoice_number,
             'customer_name': item.invoice.customer.name if item.invoice.customer else '',
             'requested_by': item.requested_by.get_full_name() or item.requested_by.username,
+            'requested_by_id': item.requested_by_id,
             'reason': item.reason,
+            'status': item.status,
             'created_at': item.created_at,
+            'reviewed_by': item.reviewed_by.get_full_name() or item.reviewed_by.username if item.reviewed_by else '',
+            'reviewed_at': item.reviewed_at,
+            'used_at': item.used_at,
         } for item in requests])
 
     @action(detail=True, methods=['post'], url_path='review-edit-request')
@@ -648,6 +726,7 @@ class InvoiceViewSet(viewsets.ModelViewSet):
             customer=customer,
             created_by=request.user,
             paid_by=request.user if invoice_serializer.validated_data.get('status', 'pending') == 'paid' else None,
+            paid_at=timezone.now() if invoice_serializer.validated_data.get('status', 'pending') == 'paid' else None,
         )
 
         if submission is not None:

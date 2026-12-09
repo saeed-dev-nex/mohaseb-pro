@@ -38,9 +38,17 @@ type FilterUser = {
   name: string;
 };
 
+type FilterService = {
+  id: number;
+  title: string;
+};
+
 type FilterOptions = {
   issuers: FilterUser[];
   payers: FilterUser[];
+  vehicle_types: string[];
+  vehicle_models: string[];
+  services: FilterService[];
 };
 
 type InvoiceCounts = {
@@ -59,6 +67,7 @@ type InvoiceRow = {
   final_amount: number;
   paid_amount?: number | null;
   remaining_amount?: number | null;
+  paid_at?: string | null;
   status: string;
   card_payment_source?: string | null;
   commission_paid?: boolean;
@@ -82,17 +91,14 @@ const invoiceTabs = [
   { value: "commission_paid", label: "کارمزد پرداخت شده" },
   { value: "", label: "کل فاکتورها" },
 ];
-const amountInTomans = (value: string | number) => {
-  const latin = String(value).replace(/[۰-۹٠-٩]/g, (digit) =>
+const toLatinDigits = (value: string | number) =>
+  String(value).replace(/[۰-۹٠-٩]/g, (digit) =>
     String(
       "۰۱۲۳۴۵۶۷۸۹".indexOf(digit) >= 0
         ? "۰۱۲۳۴۵۶۷۸۹".indexOf(digit)
         : "٠١٢٣٤٥٦٧٨٩".indexOf(digit),
     ),
   );
-  const amount = Number(latin.replace(/\D/g, ""));
-  return amount ? amount * 1000 : "";
-};
 const formatThousands = (value: string | number) => {
   const digits = String(value).replace(/[^\d۰-۹٠-٩]/g, "");
   const latin = digits.replace(/[۰-۹٠-٩]/g, (digit) => {
@@ -100,6 +106,46 @@ const formatThousands = (value: string | number) => {
     return String(fa >= 0 ? fa : "٠١٢٣٤٥٦٧٨٩".indexOf(digit));
   });
   return latin.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+};
+
+// Amount entry in thousand Toman: the user types the thousands ("1250")
+// and the three zeros are added automatically once the field loses
+// focus, so the input shows the full Toman amount ("1,250,000").
+// While focused it shows the thousands again for easy editing. The
+// stored value is always full Toman digits, so it is sent as-is.
+const ThousandTomanInput = ({
+  value,
+  onChange,
+  placeholder,
+}: {
+  value: string;
+  onChange: (fullTomansDigits: string) => void;
+  placeholder?: string;
+}) => {
+  const [focused, setFocused] = useState(false);
+  const thousands = value ? String(Math.floor(Number(value) / 1000)) : "";
+  const display = focused ? formatThousands(thousands) : formatThousands(value);
+  return (
+    <div>
+      <input
+        inputMode="numeric"
+        value={display}
+        placeholder={placeholder}
+        onFocus={() => setFocused(true)}
+        onBlur={() => setFocused(false)}
+        onChange={(e) => {
+          const digits = toLatinDigits(e.target.value).replace(/\D/g, "");
+          onChange(digits ? String(Number(digits) * 1000) : "");
+        }}
+        className="w-full rounded-xl border border-slate-700 bg-slate-800 px-3 py-2.5 text-sm text-white placeholder-slate-500"
+      />
+      {focused && value && (
+        <p className="mt-1 text-[11px] text-slate-400">
+          معادل {formatPrice(Number(value))}
+        </p>
+      )}
+    </div>
+  );
 };
 
 const Invoices = () => {
@@ -125,12 +171,19 @@ const Invoices = () => {
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [paidBy, setPaidBy] = useState("");
   const [createdBy, setCreatedBy] = useState("");
+  const [vehicleModel, setVehicleModel] = useState("");
+  const [vehicleType, setVehicleType] = useState("");
   const [paidMin, setPaidMin] = useState("");
   const [paidMax, setPaidMax] = useState("");
+  const [itemService, setItemService] = useState("");
+  const [itemAmount, setItemAmount] = useState("");
   const [paymentSource, setPaymentSource] = useState("");
   const [filterOptions, setFilterOptions] = useState<FilterOptions>({
     issuers: [],
     payers: [],
+    vehicle_types: [],
+    vehicle_models: [],
+    services: [],
   });
   const [counts, setCounts] = useState<InvoiceCounts>({
     all: 0,
@@ -159,12 +212,16 @@ const Invoices = () => {
     search,
     customer_name: customerName,
     vehicle_plate: vehiclePlate,
+    vehicle_model: vehicleModel,
+    vehicle_type: vehicleType,
     date_from: dateFrom,
     date_to: dateTo,
     paid_by: paidBy,
     created_by: createdBy,
-    amount_min: amountInTomans(paidMin),
-    amount_max: amountInTomans(paidMax),
+    amount_min: paidMin ? Number(paidMin) : "",
+    amount_max: paidMax ? Number(paidMax) : "",
+    item_service: itemService,
+    item_amount: itemAmount ? Number(itemAmount) : "",
     payment_source: paymentSource,
   };
   const {
@@ -206,12 +263,16 @@ const Invoices = () => {
     search,
     customerName,
     vehiclePlate,
+    vehicleModel,
+    vehicleType,
     dateFrom,
     dateTo,
     paidBy,
     createdBy,
     paidMin,
     paidMax,
+    itemService,
+    itemAmount,
     paymentSource,
   ]);
 
@@ -412,6 +473,10 @@ const Invoices = () => {
               setCreatedBy("");
               setPaidMin("");
               setPaidMax("");
+              setVehicleModel("");
+              setVehicleType("");
+              setItemService("");
+              setItemAmount("");
               setPaymentSource("");
             }}
             disabled={
@@ -424,6 +489,10 @@ const Invoices = () => {
               !createdBy &&
               !paidMin &&
               !paidMax &&
+              !vehicleModel &&
+              !vehicleType &&
+              !itemService &&
+              !itemAmount &&
               !paymentSource
             }
             className="text-xs text-blue-300 hover:text-blue-200 disabled:text-slate-600 disabled:cursor-not-allowed"
@@ -532,26 +601,78 @@ const Invoices = () => {
               )}
               <label className="space-y-1.5">
                 <span className="text-xs text-slate-400">
-                  حداقل مبلغ کل (هزار تومان)
+                  حداقل مبلغ کل (ورودی: هزار تومان)
                 </span>
-                <input
-                  inputMode="numeric"
+                <ThousandTomanInput
                   value={paidMin}
-                  onChange={(e) => setPaidMin(formatThousands(e.target.value))}
+                  onChange={setPaidMin}
                   placeholder="مثلاً 100"
-                  className="w-full rounded-xl border border-slate-700 bg-slate-800 px-3 py-2.5 text-sm text-white placeholder-slate-500"
                 />
               </label>
               <label className="space-y-1.5">
                 <span className="text-xs text-slate-400">
-                  حداکثر مبلغ کل (هزار تومان)
+                  حداکثر مبلغ کل (ورودی: هزار تومان)
                 </span>
-                <input
-                  inputMode="numeric"
+                <ThousandTomanInput
                   value={paidMax}
-                  onChange={(e) => setPaidMax(formatThousands(e.target.value))}
+                  onChange={setPaidMax}
                   placeholder="مثلاً 500"
+                />
+              </label>
+              <label className="space-y-1.5">
+                <span className="text-xs text-slate-400">نوع خودرو</span>
+                <select
+                  value={vehicleType}
+                  onChange={(e) => setVehicleType(e.target.value)}
+                  className="w-full rounded-xl border border-slate-700 bg-slate-800 px-3 py-2.5 text-sm text-white"
+                >
+                  <option value="">همه نوع‌ها</option>
+                  {filterOptions.vehicle_types.map((type) => (
+                    <option key={type} value={type}>
+                      {type}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="space-y-1.5">
+                <span className="text-xs text-slate-400">مدل خودرو</span>
+                <input
+                  type="search"
+                  value={vehicleModel}
+                  onChange={(e) => setVehicleModel(e.target.value)}
+                  placeholder="مثلاً پراید"
+                  list="invoice-vehicle-models"
                   className="w-full rounded-xl border border-slate-700 bg-slate-800 px-3 py-2.5 text-sm text-white placeholder-slate-500"
+                />
+                <datalist id="invoice-vehicle-models">
+                  {filterOptions.vehicle_models.map((model) => (
+                    <option key={model} value={model} />
+                  ))}
+                </datalist>
+              </label>
+              <label className="space-y-1.5">
+                <span className="text-xs text-slate-400">خدمت داخل فاکتور</span>
+                <select
+                  value={itemService}
+                  onChange={(e) => setItemService(e.target.value)}
+                  className="w-full rounded-xl border border-slate-700 bg-slate-800 px-3 py-2.5 text-sm text-white"
+                >
+                  <option value="">هر خدمتی</option>
+                  {filterOptions.services.map((service) => (
+                    <option key={service.id} value={service.id}>
+                      {service.title}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="space-y-1.5">
+                <span className="text-xs text-slate-400">
+                  مبلغ همان خدمت (ورودی: هزار تومان)
+                </span>
+                <ThousandTomanInput
+                  value={itemAmount}
+                  onChange={setItemAmount}
+                  placeholder="مثلاً 1250"
                 />
               </label>
               <label className="space-y-1.5">
@@ -670,6 +791,11 @@ const Invoices = () => {
                             }).format(new Date(inv.created_at))
                           : ""}
                       </span>
+                      {inv.status === "paid" && inv.paid_at && (
+                        <span className="block text-emerald-400/80 mt-1">
+                          پرداخت: {persianDate(inv.paid_at)}
+                        </span>
+                      )}
                     </td>
                     <td className="num py-3.5 px-4 text-slate-300">
                       {formatPrice(inv.final_amount)}

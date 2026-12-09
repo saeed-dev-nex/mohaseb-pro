@@ -11,6 +11,7 @@ import {
 } from "../services/api";
 import PriceInput from "./PriceInput";
 import PlateInput from "./PlateInput";
+import { VinInput } from "./VinInput";
 import SearchableSelect from "./SearchableSelect";
 import {
   toPersianKeyboard,
@@ -1049,18 +1050,11 @@ const QuickInvoiceModal = ({
                   />
                 </div>
                 <div className="grid grid-cols-2 gap-3">
-                  <div>
+                  <div className="col-span-2">
                     <label className="text-[10px] text-slate-500 mb-1 block">
                       شماره شاسی (VIN)
                     </label>
-                    <input
-                      className={inp}
-                      dir="ltr"
-                      maxLength={17}
-                      value={vehicleVin}
-                      onChange={(e) => setVehicleVin(e.target.value)}
-                      placeholder="17 کاراکتر"
-                    />
+                    <VinInput value={vehicleVin} onChange={setVehicleVin} />
                   </div>
                   <div>
                     <label className="text-[10px] text-slate-500 mb-1 block">

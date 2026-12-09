@@ -201,6 +201,10 @@ class Invoice(models.Model):
     # of the final payable amount.
     rounding_show_amount = models.BooleanField(default=False, verbose_name='نمایش مبلغ رند در فاکتور')
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='pending', verbose_name='وضعیت')
+    # When the invoice became paid (set on every transition into 'paid',
+    # cleared when it leaves 'paid'). Backfilled for old invoices from
+    # their latest payment in migration 0036.
+    paid_at = models.DateTimeField(null=True, blank=True, verbose_name='تاریخ پرداخت')
     invoice_number = models.CharField(max_length=50, unique=True, blank=True, verbose_name='شماره فاکتور')
     paper_size = models.CharField(max_length=10, choices=PAPER_SIZE_CHOICES, default='a5', verbose_name='سایز کاغذ')
     created_at = models.DateTimeField(auto_now_add=True)

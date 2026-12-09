@@ -1041,6 +1041,11 @@ const InvoiceDetail = () => {
                 <p className="text-slate-500 text-xs">
                   تاریخ صدور: {persianDate(invoice.date)}
                 </p>
+                {invoice.status === "paid" && invoice.paid_at && (
+                  <p className="text-emerald-400/90 text-xs">
+                    تاریخ پرداخت: {persianDate(invoice.paid_at)}
+                  </p>
+                )}
                 {editDateText && (
                   <p className="text-slate-400 text-[10px] mt-0.5">
                     ویرایش: {editDateText}

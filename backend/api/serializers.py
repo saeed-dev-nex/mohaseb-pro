@@ -15,6 +15,35 @@ from .validators import MAX_FILE_UPLOAD_SIZE, validate_customer_documents_path, 
 from .services.money import invoice_payment_totals, final_amount, office_card_fee, compute_rounding_adjustment, MAX_INVOICE_AMOUNT, MAX_ITEM_AMOUNT
 
 
+# Persian-keyboard → Latin QWERTY reverse map (same layout as the
+# frontend's QWERTY_TO_PERSIAN): a VIN typed while the keyboard is in
+# Persian still arrives as Latin capitals. Persian/Arabic digits map to
+# Latin digits; first occurrence wins on the few ambiguous keys
+# (e.g. «د» is N, the VIN letter, not the punctuation keys).
+_PERSIAN_TO_LATIN_VIN = {
+    'ض': 'Q', 'ص': 'W', 'ث': 'E', 'ق': 'R', 'ف': 'T', 'غ': 'Y', 'ع': 'U',
+    'ه': 'I', 'خ': 'O', 'ح': 'P', 'ج': '[', 'چ': ']', 'ش': 'A', 'س': 'S',
+    'ی': 'D', 'ب': 'F', 'ل': 'G', 'ا': 'H', 'آ': 'H', 'ت': 'J', 'ن': 'K',
+    'م': 'L', 'ک': ';', 'گ': "'", 'ظ': 'Z', 'ط': 'X', 'ژ': 'C', 'ز': 'C',
+    'ر': 'V', 'ذ': 'B', 'د': 'N', 'پ': 'M', 'ء': 'M', 'و': ',', '؟': '?',
+    '۰': '0', '۱': '1', '۲': '2', '۳': '3', '۴': '4', '۵': '5', '۶': '6',
+    '۷': '7', '۸': '8', '۹': '9', '٠': '0', '١': '1', '٢': '2', '٣': '3',
+    '٤': '4', '٥': '5', '٦': '6', '٧': '7', '٨': '8', '٩': '9',
+}
+
+
+def normalize_vin(value):
+    """Map a typed/pasted VIN to uppercase Latin alphanumerics.
+
+    Persian-keyboard letters become their Latin key, spaces and hyphens
+    are dropped, anything else non-alphanumeric is dropped too.
+    """
+    if not value:
+        return ''
+    mapped = ''.join(_PERSIAN_TO_LATIN_VIN.get(ch, ch) for ch in str(value))
+    return ''.join(ch for ch in mapped.upper() if ch.isascii() and ch.isalnum())
+
+
 class SafeTokenRefreshSerializer(TokenRefreshSerializer):
     """Treat refresh tokens for deleted users as invalid instead of a 500."""
 
@@ -493,12 +522,13 @@ class InvoiceSerializer(serializers.ModelSerializer):
             'rounding_cleared',
             'paper_size', 'final_amount', 'items', 'created_at', 'updated_at',
             'edit_request_status', 'can_edit', 'payments', 'paid_amount', 'remaining_amount',
+            'paid_at',
             # vehicle / custom fields
             'vehicle_plate', 'vehicle_vin', 'vehicle_model', 'vehicle_type',
             'vehicle_year', 'custom_fields', 'created_by',
             'green_card_owner_name', 'green_card_owner_national_id', 'tags',
         ]
-        read_only_fields = ['invoice_number', 'created_at', 'updated_at', 'created_by', 'rounding_amount']
+        read_only_fields = ['invoice_number', 'created_at', 'updated_at', 'created_by', 'rounding_amount', 'paid_at']
 
 
     def get_operator_name(self, obj):
@@ -555,6 +585,14 @@ class InvoiceSerializer(serializers.ModelSerializer):
             ep = item_data.get('extra_price', 0)
             total += (Decimal(mp) + Decimal(ep)) * qty
         return total
+
+    def validate_vehicle_vin(self, value):
+        # A VIN is always 17 Latin capitals, whatever keyboard layout
+        # was active when it was typed or pasted.
+        vin = normalize_vin(value)
+        if vin and len(vin) != 17:
+            raise serializers.ValidationError('شماره VIN باید ۱۷ کاراکتر باشد.')
+        return vin
 
     def validate_items(self, value):
         if not value:

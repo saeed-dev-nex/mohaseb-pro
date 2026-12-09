@@ -17,6 +17,7 @@ import {
   HardHatIcon,
   KeyIcon,
   LogoutIcon,
+  PencilIcon,
   PlusIcon,
   ChevronsLeftIcon,
   ChevronsRightIcon,
@@ -211,9 +212,28 @@ const Sidebar = ({
     ],
   };
 
+  // Managers also get the dedicated edit-request management page in
+  // the invoice group (the page and its API are managers-only).
+  const groupsWithManagerItems = BASE_NAV_GROUPS.map((group) =>
+    group.label === "فاکتور" && isManager
+      ? {
+          ...group,
+          items: [
+            ...group.items,
+            {
+              to: "/invoices/edit-requests",
+              label: "درخواست‌های ویرایش",
+              icon: <PencilIcon />,
+              module: "invoices" as ModuleName,
+            } as NavItem,
+          ],
+        }
+      : group,
+  );
+
   // Stage 6: hide nav items for modules the user cannot access
   // (the backend enforces the same rules on the API itself).
-  const navGroups = [...BASE_NAV_GROUPS, systemGroup]
+  const navGroups = [...groupsWithManagerItems, systemGroup]
     .map((group) => ({
       ...group,
       items: group.items.filter((item) => hasModule(currentUser, item.module)),
@@ -364,7 +384,8 @@ const Sidebar = ({
                           {item.label}
                         </span>
                         {isManager &&
-                          item.to === "/invoices" &&
+                          (item.to === "/invoices" ||
+                            item.to === "/invoices/edit-requests") &&
                           editRequestCount > 0 && (
                             <span className="mr-auto min-w-5 rounded-full bg-amber-500 px-1.5 py-0.5 text-center text-[10px] font-bold text-white">
                               {editRequestCount}
