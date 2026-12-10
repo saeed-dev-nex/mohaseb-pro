@@ -10,6 +10,11 @@ cryptography==50.0.2
 openpyxl==3.1.5
 boto3==1.44.13
 whitenoise==6.12.0
+# Server-side invoice PDF for the Bale channel: reportlab renders the
+# document; arabic-reshaper + python-bidi shape Persian text for it.
+reportlab==5.1.3
+arabic-reshaper==3.1.0
+python-bidi==0.6.12
 
 dj-database-url==3.1.2
 psycopg[binary]==3.3.9

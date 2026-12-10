@@ -353,11 +353,11 @@ def _find_invoice(digits):
 
 
 def build_invoice_summary(invoice):
-    """Structured Persian summary of an invoice (§5.3 interim format).
+    """Structured Persian summary of an invoice (§5.3).
 
-    Until a server-side PDF exists, this text is the invoice copy; the
-    delivery step (deliver_invoice_copy) is the single place a real
-    document renderer will replace.
+    This text is the fallback copy: deliver_invoice_copy sends the
+    real PDF document and falls back to this summary only when the
+    PDF cannot be built or sent.
     """
     lines = [
         f'فاکتور {invoice.invoice_number}',
@@ -383,11 +383,33 @@ def build_invoice_summary(invoice):
 def deliver_invoice_copy(binding, invoice):
     """Deliver one invoice copy to its bound owner; returns success.
 
-    Single delivery step by design: when the server-side PDF renderer
-    lands, this function switches from the text summary to
-    bale_bot.send_document without the flow around it changing.
+    The copy is the real server-side PDF (api.services.invoice_pdf)
+    sent through bale_bot.send_document with a one-line caption. If
+    the PDF cannot be built or sent, the structured text summary goes
+    instead — a customer entitled to the copy must not lose it to a
+    rendering or transport problem.
     """
-    return _send(binding.chat_id, build_invoice_summary(invoice))
+    from api.services import invoice_pdf
+
+    caption = (
+        f'فاکتور {invoice.invoice_number} — '
+        f'جمع کل: {_fa_money(invoice.final_amount)} تومان'
+    )
+    filename = f'invoice-{invoice.invoice_number}.pdf'
+    try:
+        pdf_bytes = invoice_pdf.build_invoice_pdf(invoice)
+        body = bale_bot.send_document(binding.chat_id, pdf_bytes, filename, caption=caption)
+        if isinstance(body, dict) and body.get('ok') is False:
+            raise RuntimeError(
+                f"Bale API answered ok=false: {body.get('description', 'unknown error')}"
+            )
+        return True
+    except Exception:
+        logger.warning(
+            'bale invoice PDF delivery failed for invoice %s; sending text summary instead',
+            invoice.pk, exc_info=True,
+        )
+        return _send(binding.chat_id, build_invoice_summary(invoice))
 
 
 def _handle_invoice_request(binding, digits):
