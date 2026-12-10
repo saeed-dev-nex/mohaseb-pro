@@ -132,6 +132,38 @@ class ExportTests(ReportSeed):
         self.assertIn(self.inv_paid.invoice_number, text)
         self.assertIn(self.inv_cancelled.invoice_number, text)
 
+    def test_csv_export_reconciliation_columns(self):
+        # The CSV must reconcile receivables like the Excel export:
+        # final / paid / remaining appended after the historical columns.
+        import csv
+
+        self.ali.phone = '09120000000'
+        self.ali.save(update_fields=['phone'])
+        self.inv_pending.due_date = timezone.localdate()
+        self.inv_pending.save(update_fields=['due_date'])
+        # Legacy paid invoice without recorded payments counts as settled.
+        legacy = Invoice.objects.create(
+            customer=self.sara, status='paid', date=timezone.now(),
+            total_amount=Decimal('40000'))
+
+        response = self.client.get('/api/invoices/export_csv/')
+        rows = list(csv.reader(io.StringIO(response.content.decode('utf-8-sig'))))
+        header, data = rows[0], {row[0]: row for row in rows[1:]}
+        self.assertEqual(header[:8], ['شماره فاکتور', 'مشتری', 'تاریخ', 'مبلغ کل',
+                                      'کارمزد', 'تخفیف', 'مالیات', 'وضعیت'])
+        self.assertEqual(header[8:], ['مبلغ نهایی', 'مبلغ پرداخت‌شده', 'مانده',
+                                      'تاریخ سررسید', 'تلفن مشتری'])
+        # final 112000 = 100000 + 10% tax - 5000 discount + 7000 commission
+        self.assertEqual(data[self.inv_paid.invoice_number][8:11],
+                         ['112000', '112000', '0'])
+        self.assertEqual(data[self.inv_pending.invoice_number][8:],
+                         ['50000', '20000', '30000',
+                          self.inv_pending.due_date.isoformat(), '09120000000'])
+        self.assertEqual(data[legacy.invoice_number][8:11],
+                         ['40000', '40000', '0'])
+        self.assertEqual(data[self.inv_cancelled.invoice_number][8:11],
+                         ['30000', '0', '30000'])
+
 
 class DashboardAndChatTests(ReportSeed):
     def test_dashboard_stats(self):

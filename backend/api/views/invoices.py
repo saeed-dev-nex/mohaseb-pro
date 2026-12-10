@@ -36,7 +36,7 @@ from ..serializers import (
     UserSerializer, BackupConfigSerializer, InvoiceSettingsSerializer, ChequeSerializer, InvoicePaymentSerializer, AuditLogSerializer, ChatMessageSerializer, SocialNetworkSerializer
 )
 from ..audit import snapshot, record_audit, is_invoice_content_version
-from ..services.money import invoice_payment_totals, safe_spreadsheet_cell
+from ..services.money import invoice_payment_totals, payment_totals, safe_spreadsheet_cell
 
 
 
@@ -630,14 +630,31 @@ class InvoiceViewSet(viewsets.ModelViewSet):
         if customer_search:
             qs = qs.filter(customer__name__icontains=customer_search)
 
+        invoices = list(qs)
+        # One grouped query for recorded payments; payment_totals applies
+        # the same legacy settlement rule as the report/Excel export (a
+        # paid invoice counts at least its final amount), so the CSV can
+        # reconcile receivables instead of only listing gross totals.
+        paid_sums = {
+            row['invoice_id']: row['total'] or 0
+            for row in InvoicePayment.objects.filter(
+                invoice_id__in=[inv.id for inv in invoices],
+            ).values('invoice_id').annotate(total=Sum('amount'))
+        }
+
         # Encoding each writerow with utf-8-sig would insert a BOM on every row.
         response = HttpResponse(content_type='text/csv; charset=utf-8')
         response['Content-Disposition'] = 'attachment; filename="invoices.csv"'
         # BOM for Excel UTF-8
         response.write('\ufeff')
         writer = csv.writer(response)
-        writer.writerow(['شماره فاکتور', 'مشتری', 'تاریخ', 'مبلغ کل', 'کارمزد', 'تخفیف', 'مالیات', 'وضعیت'])
-        for inv in qs:
+        # New reconciliation columns are appended so existing consumers
+        # reading the first eight columns by position keep working.
+        writer.writerow(['شماره فاکتور', 'مشتری', 'تاریخ', 'مبلغ کل', 'کارمزد', 'تخفیف', 'مالیات', 'وضعیت',
+                         'مبلغ نهایی', 'مبلغ پرداخت‌شده', 'مانده', 'تاریخ سررسید', 'تلفن مشتری'])
+        for inv in invoices:
+            paid, remaining = payment_totals(
+                inv.final_amount, inv.status, paid_sums.get(inv.id, 0))
             writer.writerow([safe_spreadsheet_cell(value) for value in [
                 inv.invoice_number,
                 inv.customer.name if inv.customer else '',
@@ -647,6 +664,11 @@ class InvoiceViewSet(viewsets.ModelViewSet):
                 int(inv.discount),
                 str(inv.tax),
                 inv.get_status_display(),
+                int(inv.final_amount),
+                int(paid),
+                int(remaining),
+                inv.due_date.isoformat() if inv.due_date else '',
+                inv.customer.phone if inv.customer and inv.customer.phone else '',
             ]])
         return response
 
