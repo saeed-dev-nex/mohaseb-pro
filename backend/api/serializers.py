@@ -13,6 +13,7 @@ from .models import (
 )
 from .validators import MAX_FILE_UPLOAD_SIZE, validate_customer_documents_path, validate_customer_identifier, validate_file_size, validate_national_code_field, validate_tax_id
 from .services.money import invoice_payment_totals, final_amount, office_card_fee, compute_rounding_adjustment, MAX_INVOICE_AMOUNT, MAX_ITEM_AMOUNT
+from .services.bale_customers import notify_invoice_issued
 
 
 # Persian-keyboard → Latin QWERTY reverse map (same layout as the
@@ -723,6 +724,12 @@ class InvoiceSerializer(serializers.ModelSerializer):
                 item_data['service_title_snapshot'] = svc.title
             InvoiceItem.objects.create(invoice=invoice, **item_data)
         self._sync_office_card_fee(invoice, total)
+        # Opt-in Bale customer notification (DJANGO_BALE_NOTIFY_CUSTOMERS,
+        # default off). This create() is the single funnel for both the
+        # standard and the quick invoice flows; the service returns a
+        # (status, detail) pair and never raises, so creation cannot
+        # break on a dead messenger.
+        notify_invoice_issued(invoice)
         return invoice
 
     @transaction.atomic

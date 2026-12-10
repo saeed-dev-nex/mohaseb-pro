@@ -1,8 +1,10 @@
-from django.contrib import admin
+from django.contrib import admin, messages
 from .models import (
     Customer, Service, Invoice, InvoiceItem, Document,
-    BusinessProfile, ExpenseCategory, Expense, Staff, VehicleType
+    BusinessProfile, ExpenseCategory, Expense, Staff, VehicleType,
+    BaleBinding, BaleInvoiceRequest
 )
+from .services.bale_customers import generate_pairing_code
 
 
 @admin.register(Customer)
@@ -105,3 +107,43 @@ class VehicleTypeAdmin(admin.ModelAdmin):
     list_display = ['name']
     search_fields = ['name']
 
+
+
+@admin.register(BaleBinding)
+class BaleBindingAdmin(admin.ModelAdmin):
+    list_display = ['customer', 'phone', 'chat_id', 'status', 'created_at']
+    list_filter = ['status']
+    search_fields = ['phone', 'customer__name']
+    ordering = ['-created_at']
+    actions = ['make_pairing_code', 'revoke_binding']
+
+    @admin.action(description='ایجاد/تازه‌سازی کد جفت‌سازی')
+    def make_pairing_code(self, request, queryset):
+        for binding in queryset:
+            code = generate_pairing_code(binding.customer)
+            self.message_user(
+                request,
+                f'کد جفت‌سازی {binding.customer} : {code} (۲۴ ساعت اعتبار دارد)',
+                level=messages.SUCCESS,
+            )
+
+    @admin.action(description='لغو اتصال')
+    def revoke_binding(self, request, queryset):
+        updated = queryset.update(status='revoked')
+        self.message_user(request, f'{updated} اتصال لغو شد.', level=messages.SUCCESS)
+
+
+@admin.register(BaleInvoiceRequest)
+class BaleInvoiceRequestAdmin(admin.ModelAdmin):
+    list_display = ['chat_id', 'requested_number', 'granted', 'created_at']
+    list_filter = ['granted', 'created_at']
+    ordering = ['-created_at']
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False

@@ -776,3 +776,99 @@ class IdempotentSubmission(models.Model):
 
     def __str__(self):
         return f'IdempotentSubmission({self.key} → invoice {self.invoice_id})'
+
+
+class BaleBinding(models.Model):
+    """A customer's link to the shop's Bale bot (design: bale-channel §4).
+
+    Ownership is proven out-of-band: either the phone arrives through
+    Bale's own contact-share button and matches exactly one Customer, or
+    the shop issues a pairing code (printed/read out in person) that the
+    customer sends to the bot. ``chat_id`` stays null on shop-created
+    pending bindings until the customer completes the pairing.
+    """
+
+    STATUS_CHOICES = [
+        ('pending', 'در انتظار اتصال'),
+        ('active', 'فعال'),
+        ('revoked', 'لغوشده'),
+    ]
+
+    customer = models.ForeignKey(
+        Customer, on_delete=models.CASCADE, related_name='bale_bindings',
+        verbose_name='مشتری',
+    )
+    chat_id = models.BigIntegerField(
+        null=True, blank=True, unique=True, verbose_name='شناسهٔ چت بله',
+    )
+    phone = models.CharField(max_length=20, verbose_name='شمارهٔ نرمال‌شده')
+    status = models.CharField(
+        max_length=10, choices=STATUS_CHOICES, default='pending',
+        verbose_name='وضعیت',
+    )
+    pairing_code = models.CharField(max_length=6, blank=True, default='', verbose_name='کد جفت‌سازی')
+    pairing_expires_at = models.DateTimeField(null=True, blank=True, verbose_name='انقضای کد جفت‌سازی')
+    created_at = models.DateTimeField(auto_now_add=True)
+    verified_at = models.DateTimeField(null=True, blank=True, verbose_name='زمان فعال‌شدن')
+
+    class Meta:
+        verbose_name = 'اتصال بلهٔ مشتری'
+        verbose_name_plural = 'اتصال‌های بلهٔ مشتریان'
+        indexes = [
+            models.Index(fields=['chat_id'], name='bale_binding_chat_idx'),
+            models.Index(fields=['phone'], name='bale_binding_phone_idx'),
+        ]
+
+    def __str__(self):
+        return f'BaleBinding({self.customer} · {self.phone} · {self.status})'
+
+
+class BaleBotState(models.Model):
+    """Singleton row holding the bale_bot_poll long-poll offset.
+
+    The offset lives in the database (not a file) so the poller resumes
+    where it stopped after a restart, per the channel design §3.2.
+    """
+
+    offset = models.BigIntegerField(default=0, verbose_name='آفست آخرین آپدیت')
+
+    class Meta:
+        verbose_name = 'وضعیت ربات بله'
+        verbose_name_plural = 'وضعیت ربات بله'
+
+    def save(self, *args, **kwargs):
+        # Singleton, same pattern as BusinessProfile.
+        self.pk = 1
+        super().save(*args, **kwargs)
+
+    def __str__(self):
+        return f'BaleBotState(offset={self.offset})'
+
+    @classmethod
+    def load(cls):
+        obj, _ = cls.objects.get_or_create(pk=1)
+        return obj
+
+
+class BaleInvoiceRequest(models.Model):
+    """Access log + rate-limit source for invoice-copy requests (§5.3/§6).
+
+    Every number a bound chat sends is recorded, granted or not, so the
+    hourly per-chat cap is a simple count over this table.
+    """
+
+    chat_id = models.BigIntegerField(verbose_name='شناسهٔ چت بله')
+    requested_number = models.CharField(max_length=50, verbose_name='شمارهٔ درخواستی')
+    granted = models.BooleanField(default=False, verbose_name='تحویل شد')
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = 'درخواست نسخهٔ فاکتور در بله'
+        verbose_name_plural = 'درخواست‌های نسخهٔ فاکتور در بله'
+        ordering = ['-created_at']
+        indexes = [
+            models.Index(fields=['chat_id', 'created_at'], name='bale_inv_req_chat_time_idx'),
+        ]
+
+    def __str__(self):
+        return f'BaleInvoiceRequest({self.chat_id} · {self.requested_number} · granted={self.granted})'

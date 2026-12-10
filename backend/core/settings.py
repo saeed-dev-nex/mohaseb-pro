@@ -349,3 +349,7 @@ REMINDER_SMS_TO = os.environ.get('DJANGO_REMINDER_SMS_TO', '').strip()
 # owner must have started the bot once for delivery to work).
 BALE_BOT_TOKEN = os.environ.get('DJANGO_BALE_BOT_TOKEN', '').strip()
 REMINDER_BALE_CHAT_ID = os.environ.get('DJANGO_REMINDER_BALE_CHAT_ID', '').strip()
+# Customer-facing Bale notifications (invoice issued, ...) are opt-in per
+# install: while DJANGO_BALE_NOTIFY_CUSTOMERS is off (the default) bound
+# customers receive nothing proactively; the bot still answers them.
+BALE_NOTIFY_CUSTOMERS = _env_flag('DJANGO_BALE_NOTIFY_CUSTOMERS')
