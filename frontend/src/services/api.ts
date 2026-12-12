@@ -508,6 +508,7 @@ export const usersAPI = {
 // ---- Cheques ----
 export const chequesAPI = {
   list: (params: Params = {}) => api.get("cheques/", { params }),
+  summary: () => api.get("cheques/summary/"),
   create: (data: Payload) => api.post("cheques/", data),
   update: (id: Id, data: Payload) => api.put(`cheques/${id}/`, data),
   patch: (id: Id, data: Payload) => api.patch(`cheques/${id}/`, data),

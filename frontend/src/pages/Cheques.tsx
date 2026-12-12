@@ -71,6 +71,17 @@ type ChequeFilters = {
   search: string;
 };
 
+type ChequeBucket = { count: number; total: number };
+
+type ChequeSummary = {
+  incoming_pending: ChequeBucket;
+  outgoing_pending: ChequeBucket;
+  passed: ChequeBucket;
+  bounced: ChequeBucket;
+  overdue_pending: ChequeBucket;
+  due_soon_pending: ChequeBucket;
+};
+
 const ChequeStatusBadge = ({ status }: { status: string }) => {
   const map: Record<string, { label: string; cls: string }> = {
     pending: {
@@ -366,6 +377,7 @@ const Cheques = () => {
   const [cheques, setCheques] = useState<ChequeRow[]>([]);
   const [customers, setCustomers] = useState<CustomerOption[]>([]);
   const [loading, setLoading] = useState(true);
+  const [summary, setSummary] = useState<ChequeSummary | null>(null);
   const [modal, setModal] = useState<ChequeRow | "add" | null>(null); // null | 'add' | {cheque}
   const [saving, setSaving] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<ChequeRow | null>(null);
@@ -393,6 +405,16 @@ const Cheques = () => {
       ]);
       setCheques(chqRes.data.results || chqRes.data);
       setCustomers(custRes.data.results || custRes.data);
+      // Headline totals come from the unfiltered server summary, so
+      // searching/filtering the list never changes them. A summary
+      // failure must not break the list: keep the previous totals
+      // (or fall back to summing the visible rows below).
+      try {
+        const sumRes = await chequesAPI.summary();
+        setSummary(sumRes.data);
+      } catch {
+        /* keep previous summary */
+      }
     } catch (e) {
       setError(
         formatApiError(
@@ -466,8 +488,9 @@ const Cheques = () => {
     }
   };
 
-  // Calculations
-  const stats = cheques.reduce(
+  // Headline totals: server summary over ALL cheques (filter-proof).
+  // Only if it has never loaded do we fall back to summing visible rows.
+  const localStats = cheques.reduce(
     (acc, curr) => {
       const amt = Number(curr.amount) || 0;
       if (curr.status === "pending") {
@@ -480,6 +503,14 @@ const Cheques = () => {
     },
     { incomingPending: 0, outgoingPending: 0, passed: 0, bounced: 0 },
   );
+  const stats = summary
+    ? {
+        incomingPending: summary.incoming_pending.total,
+        outgoingPending: summary.outgoing_pending.total,
+        passed: summary.passed.total,
+        bounced: summary.bounced.total,
+      }
+    : localStats;
 
   return (
     <div className="space-y-6">
@@ -517,29 +548,55 @@ const Cheques = () => {
         </div>
       )}
 
-      {/* Summary Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      {/* Summary Cards (totals over all cheques, not the filtered list) */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
         <StatCard
           label="چک‌های دریافتی معلق"
           value={formatPrice(stats.incomingPending)}
+          sub={
+            summary ? `${fmt(summary.incoming_pending.count)} فقره` : undefined
+          }
           icon={<DownloadIcon />}
           color="blue"
         />
         <StatCard
           label="چک‌های پرداختی معلق"
           value={formatPrice(stats.outgoingPending)}
+          sub={
+            summary ? `${fmt(summary.outgoing_pending.count)} فقره` : undefined
+          }
           icon={<SendIcon />}
           color="purple"
         />
         <StatCard
+          label="چک‌های معوق (سررسید گذشته)"
+          value={formatPrice(summary?.overdue_pending.total ?? 0)}
+          sub={
+            summary ? `${fmt(summary.overdue_pending.count)} فقره` : undefined
+          }
+          icon={<AlertTriangleIcon />}
+          color="red"
+        />
+        <StatCard
+          label="سررسید ۷ روز آینده"
+          value={formatPrice(summary?.due_soon_pending.total ?? 0)}
+          sub={
+            summary ? `${fmt(summary.due_soon_pending.count)} فقره` : undefined
+          }
+          icon={<TicketIcon />}
+          color="yellow"
+        />
+        <StatCard
           label="چک‌های پاس شده"
           value={formatPrice(stats.passed)}
+          sub={summary ? `${fmt(summary.passed.count)} فقره` : undefined}
           icon={<CheckCircleIcon />}
           color="green"
         />
         <StatCard
           label="چک‌های برگشت خورده"
           value={formatPrice(stats.bounced)}
+          sub={summary ? `${fmt(summary.bounced.count)} فقره` : undefined}
           icon={<AlertTriangleIcon />}
           color="red"
         />
@@ -633,9 +690,18 @@ const Cheques = () => {
               </thead>
               <tbody className="divide-y divide-slate-700/30">
                 {cheques.map((chq) => {
+                  // Date-only comparison in local time: a cheque due
+                  // today is not overdue yet (comparing against
+                  // Date.now() flagged it from midnight UTC onward).
+                  const now = new Date();
+                  const todayLocal = `${now.getFullYear()}-${String(
+                    now.getMonth() + 1,
+                  ).padStart(
+                    2,
+                    "0",
+                  )}-${String(now.getDate()).padStart(2, "0")}`;
                   const isOverdue =
-                    chq.status === "pending" &&
-                    new Date(chq.due_date).getTime() < Date.now();
+                    chq.status === "pending" && chq.due_date < todayLocal;
                   return (
                     <tr
                       key={chq.id}

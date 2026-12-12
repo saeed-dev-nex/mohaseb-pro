@@ -139,5 +139,54 @@ class ChequeViewSet(viewsets.ModelViewSet):
             qs = qs.filter(due_date__gte=date_from)
         if date_to:
             qs = qs.filter(due_date__lte=date_to)
-        
+
         return qs
+
+    @action(detail=False, methods=['get'])
+    def summary(self, request):
+        """Unfiltered cheque totals for the summary cards.
+
+        The cards used to be summed in the browser from the *filtered*
+        list, so searching or filtering silently changed the headline
+        totals. This endpoint always aggregates every cheque in one
+        query, and adds the two cash-flow buckets the list cannot show:
+        pending cheques already past due, and pending cheques due
+        within the next 7 days (today included, so a cheque due today
+        is "due soon", never overdue).
+        """
+        today = timezone.localdate()
+        soon = today + timedelta(days=7)
+        pending = Q(status='pending')
+
+        def bucket(condition):
+            return {
+                'count': Count('id', filter=condition),
+                'total': Coalesce(
+                    Sum('amount', filter=condition),
+                    Value(0, output_field=DecimalField()),
+                ),
+            }
+
+        buckets = {
+            'incoming_pending': pending & Q(type='incoming'),
+            'outgoing_pending': pending & Q(type='outgoing'),
+            'passed': Q(status='passed'),
+            'bounced': Q(status='bounced'),
+            'overdue_pending': pending & Q(due_date__lt=today),
+            'due_soon_pending': pending & Q(due_date__gte=today, due_date__lte=soon),
+        }
+        aggregates = {}
+        for name, condition in buckets.items():
+            for key, value in bucket(condition).items():
+                aggregates[f'{name}_{key}'] = value
+        row = Cheque.objects.aggregate(**aggregates)
+        return Response({
+            'today': today.isoformat(),
+            **{
+                name: {
+                    'count': row[f'{name}_count'],
+                    'total': int(row[f'{name}_total']),
+                }
+                for name in buckets
+            },
+        })
