@@ -19,7 +19,9 @@ import {
   ConfirmDialog,
 } from "../components/ui";
 import { toPersianKeyboard } from "../utils/persian";
+import { customersAPI } from "../services/api";
 import {
+  DownloadIcon,
   EyeIcon,
   PencilIcon,
   PlusIcon,
@@ -38,6 +40,7 @@ type CustomerRow = {
   notes?: string | null;
   total_invoices?: number;
   total_paid?: number;
+  total_pending?: number;
 };
 
 type CustomerFormData = {
@@ -162,6 +165,7 @@ const Customers = () => {
   const [deleteTarget, setDeleteTarget] = useState<CustomerRow | null>(null);
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [exporting, setExporting] = useState(false);
 
   useEffect(() => {
     const refresh = () =>
@@ -210,6 +214,25 @@ const Customers = () => {
     }
   };
 
+  // Receivables list for the accountant / chasing payment: every
+  // customer matching the current search, biggest debtors first.
+  const handleExportCsv = async () => {
+    setExporting(true);
+    try {
+      const { data } = await customersAPI.exportCsv(search ? { search } : {});
+      const url = URL.createObjectURL(data);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "customers.csv";
+      a.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch {
+      alert("خطا در دانلود");
+    } finally {
+      setExporting(false);
+    }
+  };
+
   const handleDelete = async () => {
     if (!deleteTarget) return;
     setDeleting(true);
@@ -228,10 +251,20 @@ const Customers = () => {
         title="مشتریان"
         description="مدیریت اطلاعات مشتریان"
         actions={
-          <Button variant="primary" onClick={openAdd}>
-            <PlusIcon className="h-4 w-4" />
-            افزودن مشتری
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <button
+              onClick={handleExportCsv}
+              disabled={exporting}
+              className="px-4 py-2.5 rounded-xl bg-emerald-600/20 border border-emerald-500/30 hover:bg-emerald-600/30 text-emerald-400 text-sm transition-all flex items-center gap-2 disabled:opacity-50"
+            >
+              <DownloadIcon className="h-4 w-4" />
+              {exporting ? "در حال آماده‌سازی…" : "خروجی CSV مانده‌ها"}
+            </button>
+            <Button variant="primary" onClick={openAdd}>
+              <PlusIcon className="h-4 w-4" />
+              افزودن مشتری
+            </Button>
+          </div>
         }
       />
 
@@ -275,6 +308,9 @@ const Customers = () => {
                   <th className="text-right py-3.5 px-4 font-medium">
                     مجموع پرداختی
                   </th>
+                  <th className="text-right py-3.5 px-4 font-medium">
+                    مانده بدهی
+                  </th>
                   <th className="py-3.5 px-4" />
                 </tr>
               </thead>
@@ -311,6 +347,15 @@ const Customers = () => {
                     </td>
                     <td className="num py-3.5 px-4 text-green-400 text-xs">
                       {formatPrice(c.total_paid || 0)}
+                    </td>
+                    <td
+                      className={`num py-3.5 px-4 text-xs ${
+                        (c.total_pending || 0) > 0
+                          ? "text-red-400 font-medium"
+                          : "text-slate-500"
+                      }`}
+                    >
+                      {formatPrice(c.total_pending || 0)}
                     </td>
                     <td className="py-3.5 px-4">
                       <div className="flex items-center gap-1.5 opacity-100 md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100 transition-opacity">

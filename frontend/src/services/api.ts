@@ -181,6 +181,8 @@ export const customersAPI = {
   patch: (id: Id, data: Payload) => api.patch(`customers/${id}/`, data),
   delete: (id: Id) => api.delete(`customers/${id}/`),
   invoices: (id: Id) => api.get(`customers/${id}/invoices/`),
+  exportCsv: (params: Params = {}) =>
+    api.get("customers/export_csv/", { params, responseType: "blob" }),
   searchByVehicle: (params: Params) =>
     api.get("customers/search_by_vehicle/", { params }),
 };

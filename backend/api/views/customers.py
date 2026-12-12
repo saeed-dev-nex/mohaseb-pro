@@ -42,6 +42,7 @@ from ..pagination import OptionalPageNumberPagination
 
 
 from .common import HasModuleAccess
+from ..services.money import invoice_payment_totals, safe_spreadsheet_cell
 
 class CustomerViewSet(viewsets.ModelViewSet):
     permission_classes = [IsAuthenticated, HasModuleAccess]
@@ -54,7 +55,7 @@ class CustomerViewSet(viewsets.ModelViewSet):
         # calculations bounded to three queries for a list (customers,
         # invoices, payments), rather than one query per customer/invoice.
         qs = Customer.objects.all()
-        if self.action in {'list', 'retrieve'}:
+        if self.action in {'list', 'retrieve', 'export_csv'}:
             invoice_queryset = Invoice.objects.prefetch_related('payments')
             qs = qs.prefetch_related(
                 Prefetch('invoice_set', queryset=invoice_queryset),
@@ -100,6 +101,57 @@ class CustomerViewSet(viewsets.ModelViewSet):
         ).order_by('-date')
         serializer = InvoiceSerializer(invoices, many=True, context={'request': request})
         return Response(serializer.data)
+
+    @action(detail=False, methods=['get'])
+    def export_csv(self, request):
+        """Customer balances as CSV, biggest debtors first.
+
+        The list page shows what each customer has paid but the amount
+        still owed only existed in the API payload; this export is the
+        receivables list an owner hands to their accountant or works
+        through when chasing payment. Balances follow the exact rules
+        behind the list serializer: ``total_paid`` over every invoice
+        (a legacy paid invoice counts at least its final amount) and
+        ``total_pending`` over pending invoices only, so a cancelled
+        invoice never shows up as debt. Honours the list ``search``
+        filter; ``only_debtors=1`` drops customers who owe nothing.
+        """
+        import csv
+        from decimal import Decimal
+
+        rows = []
+        for customer in self.get_queryset():
+            invoices = list(customer.invoice_set.all())
+            paid = Decimal(0)
+            pending = Decimal(0)
+            for invoice in invoices:
+                invoice_paid, invoice_remaining = invoice_payment_totals(invoice)
+                paid += invoice_paid
+                if invoice.status == 'pending':
+                    pending += invoice_remaining
+            rows.append((customer, len(invoices), paid, pending))
+        if request.query_params.get('only_debtors') in {'1', 'true'}:
+            rows = [row for row in rows if row[3] > 0]
+        rows.sort(key=lambda row: (-row[3], row[0].name))
+
+        response = HttpResponse(content_type='text/csv; charset=utf-8')
+        response['Content-Disposition'] = 'attachment; filename="customers.csv"'
+        # BOM for Excel UTF-8, written once (see invoice export_csv).
+        response.write('\ufeff')
+        writer = csv.writer(response)
+        writer.writerow(['نام', 'تلفن', 'ایمیل', 'کد ملی / شناسه',
+                         'تعداد فاکتور', 'مجموع پرداختی', 'مانده بدهی'])
+        for customer, invoice_count, paid, pending in rows:
+            writer.writerow([safe_spreadsheet_cell(value) for value in [
+                customer.name,
+                customer.phone or '',
+                customer.email or '',
+                customer.national_id or '',
+                invoice_count,
+                int(paid),
+                int(pending),
+            ]])
+        return response
 
     @action(detail=False, methods=['get'])
     def search_by_vehicle(self, request):
