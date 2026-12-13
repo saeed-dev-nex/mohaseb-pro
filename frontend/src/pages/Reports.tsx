@@ -71,6 +71,19 @@ type OverdueInvoice = {
   total_amount: number;
 };
 
+type AgingBucket = { count: number; total: number };
+
+type AgingData = {
+  current: AgingBucket;
+  no_due_date: AgingBucket;
+  overdue_1_30: AgingBucket;
+  overdue_31_60: AgingBucket;
+  overdue_61_90: AgingBucket;
+  overdue_over_90: AgingBucket;
+  overdue_total: AgingBucket;
+  pending_total: AgingBucket;
+};
+
 type ReportData = {
   total_revenue: number;
   pending_amount: number;
@@ -103,6 +116,7 @@ const Reports = () => {
   const [loading, setLoading] = useState(false);
   const [tab, setTab] = useState("summary"); // summary | invoices | overdue
   const [exporting, setExporting] = useState(false);
+  const [aging, setAging] = useState<AgingData | null>(null);
 
   const loadReport = async () => {
     setLoading(true);
@@ -118,6 +132,11 @@ const Reports = () => {
       ]);
       setReport(repRes.data);
       setOverdue(ovRes.data);
+      // Aging is supplementary: its failure must not blank the report.
+      invoicesAPI
+        .aging()
+        .then((res) => setAging(res.data))
+        .catch(() => setAging(null));
     } finally {
       setLoading(false);
     }
@@ -608,6 +627,57 @@ const Reports = () => {
               </table>
             </div>
           )}
+        </div>
+      )}
+
+      {/* Receivables aging: how old the unpaid money is */}
+      {tab === "overdue" && aging && (
+        <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3">
+          {[
+            {
+              label: "سررسید نشده",
+              bucket: aging.current,
+              cls: "text-emerald-300",
+            },
+            {
+              label: "بدون سررسید",
+              bucket: aging.no_due_date,
+              cls: "text-slate-300",
+            },
+            {
+              label: "معوق ۱ تا ۳۰ روز",
+              bucket: aging.overdue_1_30,
+              cls: "text-yellow-300",
+            },
+            {
+              label: "معوق ۳۱ تا ۶۰ روز",
+              bucket: aging.overdue_31_60,
+              cls: "text-amber-300",
+            },
+            {
+              label: "معوق ۶۱ تا ۹۰ روز",
+              bucket: aging.overdue_61_90,
+              cls: "text-orange-300",
+            },
+            {
+              label: "معوق بیش از ۹۰ روز",
+              bucket: aging.overdue_over_90,
+              cls: "text-red-300",
+            },
+          ].map((card) => (
+            <div
+              key={card.label}
+              className="bg-slate-800/50 border border-slate-700/50 rounded-2xl p-4"
+            >
+              <p className="text-slate-400 text-xs">{card.label}</p>
+              <p className={`font-bold mt-1 ${card.cls}`}>
+                {fmt(card.bucket.total)}
+              </p>
+              <p className="text-slate-500 text-xs mt-0.5">
+                {fmtN(card.bucket.count)} فاکتور
+              </p>
+            </div>
+          ))}
         </div>
       )}
 

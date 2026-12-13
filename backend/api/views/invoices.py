@@ -53,7 +53,7 @@ class InvoiceViewSet(viewsets.ModelViewSet):
         from ..module_access import effective_modules
         from rest_framework.exceptions import PermissionDenied
         modules = effective_modules(request.user)
-        if self.action in {'report', 'export_excel', 'export_csv', 'history'} and 'reports' not in modules:
+        if self.action in {'report', 'export_excel', 'export_csv', 'history', 'aging'} and 'reports' not in modules:
             raise PermissionDenied('دسترسی به ماژول گزارشات لازم است.')
         # Reports/Excel contain expense totals and rows: reject the whole report
         # instead of leaking expenses or presenting an incomplete profit figure.
@@ -581,6 +581,74 @@ class InvoiceViewSet(viewsets.ModelViewSet):
         ).select_related('customer').order_by('due_date')
         serializer = self.get_serializer(qs, many=True)
         return Response(serializer.data)
+
+    @action(detail=False, methods=['get'])
+    def aging(self, request):
+        """Receivables aging: pending balances bucketed by days overdue.
+
+        The overdue tab listed every late invoice flat, so the owner
+        could not see at a glance how much of the money owed is fresh
+        versus stuck for months. Buckets use the *remaining* balance
+        (final amount minus recorded payments, via payment_totals),
+        never the gross total: a half-paid invoice only ages its unpaid
+        half. Invoices due today or later are "current", never overdue;
+        pending invoices without a due date get their own bucket
+        instead of silently ageing from their issue date. Paid,
+        cancelled and draft invoices never count, and a pending invoice
+        whose recorded payments already cover it owes nothing.
+        """
+        today = timezone.localdate()
+        buckets = {
+            'current': {'count': 0, 'total': 0},
+            'no_due_date': {'count': 0, 'total': 0},
+            'overdue_1_30': {'count': 0, 'total': 0},
+            'overdue_31_60': {'count': 0, 'total': 0},
+            'overdue_61_90': {'count': 0, 'total': 0},
+            'overdue_over_90': {'count': 0, 'total': 0},
+        }
+        pending = (
+            Invoice.objects.filter(status='pending')
+            .annotate(paid_sum=Coalesce(Sum('payments__amount'),
+                                         Value(0, output_field=DecimalField())))
+            .only('total_amount', 'tax', 'discount', 'commission_total',
+                  'rounding_amount', 'status', 'due_date')
+        )
+        for invoice in pending:
+            _paid, remaining = payment_totals(
+                invoice.final_amount, invoice.status, invoice.paid_sum)
+            if remaining <= 0:
+                continue
+            if invoice.due_date is None:
+                name = 'no_due_date'
+            else:
+                days_late = (today - invoice.due_date).days
+                if days_late <= 0:
+                    name = 'current'
+                elif days_late <= 30:
+                    name = 'overdue_1_30'
+                elif days_late <= 60:
+                    name = 'overdue_31_60'
+                elif days_late <= 90:
+                    name = 'overdue_61_90'
+                else:
+                    name = 'overdue_over_90'
+            buckets[name]['count'] += 1
+            buckets[name]['total'] += int(remaining)
+        overdue = {
+            'count': sum(buckets[name]['count'] for name in buckets
+                         if name.startswith('overdue_')),
+            'total': sum(buckets[name]['total'] for name in buckets
+                         if name.startswith('overdue_')),
+        }
+        return Response({
+            'today': today.isoformat(),
+            **buckets,
+            'overdue_total': overdue,
+            'pending_total': {
+                'count': sum(bucket['count'] for bucket in buckets.values()),
+                'total': sum(bucket['total'] for bucket in buckets.values()),
+            },
+        })
 
     @action(detail=False, methods=['get'])
     def report(self, request):
