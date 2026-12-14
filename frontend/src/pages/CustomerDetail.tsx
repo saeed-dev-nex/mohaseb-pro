@@ -355,6 +355,21 @@ const CustomerDetail = () => {
       .catch(() => setAuditEvents([]));
   }, [id]);
 
+  const handleDownloadStatement = async () => {
+    if (!id) return;
+    try {
+      const { data } = await customersAPI.statementCsv(id);
+      const url = URL.createObjectURL(data);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `customer-${id}-statement.csv`;
+      a.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch {
+      alert("خطا در دانلود صورتحساب");
+    }
+  };
+
   const handleSaveEdit = async () => {
     if (!id) return;
     setSaving(true);
@@ -475,12 +490,20 @@ const CustomerDetail = () => {
               <p className="text-slate-400 text-sm">{customer.phone || "—"}</p>
             </div>
           </div>
-          <Link
-            to={`/invoices/new?customer=${id}`}
-            className="px-3 py-2 text-xs rounded-xl bg-blue-600 hover:bg-blue-700 text-white transition-all"
-          >
-            + فاکتور جدید
-          </Link>
+          <div className="flex items-center gap-2">
+            <button
+              onClick={handleDownloadStatement}
+              className="px-3 py-2 text-xs rounded-xl bg-slate-700 hover:bg-slate-600 text-white transition-all"
+            >
+              صورتحساب (CSV)
+            </button>
+            <Link
+              to={`/invoices/new?customer=${id}`}
+              className="px-3 py-2 text-xs rounded-xl bg-blue-600 hover:bg-blue-700 text-white transition-all"
+            >
+              + فاکتور جدید
+            </Link>
+          </div>
         </div>
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-5 pt-5 border-t border-slate-700/50">
           {[

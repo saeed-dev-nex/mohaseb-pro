@@ -153,6 +153,102 @@ class CustomerViewSet(viewsets.ModelViewSet):
             ]])
         return response
 
+    @action(detail=True, methods=['get'])
+    def statement_csv(self, request, pk=None):
+        """One customer's account statement (صورتحساب) as CSV.
+
+        The receivables export lists what every customer owes, but when
+        a customer asks «حساب من چطور شد؟» there was no ledger to hand
+        them or their accountant. This is that ledger: every issued
+        invoice as a debit (بدهکار) at its final amount and every
+        recorded payment as a credit (بستانکار), oldest first, with a
+        running balance (مانده) and a totals row. Dates are Jalali,
+        because this file goes to the customer, not a spreadsheet
+        pipeline. Draft and cancelled invoices never enter the ledger
+        (they are not debt, matching ``total_pending``), and a legacy
+        paid invoice whose recorded payments fall short of its final
+        amount gets an explicit settlement credit for the shortfall —
+        the same legacy rule ``invoice_payment_totals`` applies — so
+        the closing balance equals the outstanding balance the
+        customers page shows instead of silently disagreeing with it.
+        """
+        import csv
+        from decimal import Decimal
+
+        from ..jalali import gregorian_to_jalali
+
+        customer = self.get_object()
+        invoices = (
+            Invoice.objects.filter(customer=customer, status__in=['pending', 'paid'])
+            .prefetch_related('payments')
+            .order_by('date', 'id')
+        )
+
+        # (when, kind order, tiebreak id, description, invoice number,
+        #  debit, credit) — an invoice sorts before a payment taken at
+        # the same moment, and a settlement credit after both.
+        entries = []
+        for invoice in invoices:
+            entries.append((
+                invoice.date, 0, invoice.id,
+                f'صدور فاکتور {invoice.invoice_number}',
+                invoice.invoice_number, Decimal(invoice.final_amount), Decimal(0),
+            ))
+            recorded = Decimal(0)
+            for payment in invoice.payments.all():
+                recorded += Decimal(payment.amount)
+                description = f'پرداخت ({payment.get_method_display()})'
+                if payment.reference:
+                    description += f' — {payment.reference}'
+                if payment.note:
+                    description += f' — {payment.note}'
+                entries.append((
+                    payment.paid_at, 1, payment.id, description,
+                    invoice.invoice_number, Decimal(0), Decimal(payment.amount),
+                ))
+            if invoice.status == 'paid':
+                shortfall = Decimal(invoice.final_amount) - recorded
+                if shortfall > 0:
+                    entries.append((
+                        invoice.paid_at or invoice.date, 2, invoice.id,
+                        'تسویهٔ فاکتور (پرداخت ثبت‌نشده)',
+                        invoice.invoice_number, Decimal(0), shortfall,
+                    ))
+        entries.sort(key=lambda entry: (entry[0], entry[1], entry[2]))
+
+        def jalali_date(when):
+            local = timezone.localtime(when)
+            jy, jm, jd = gregorian_to_jalali(local.year, local.month, local.day)
+            return f'{jy:04d}/{jm:02d}/{jd:02d}'
+
+        response = HttpResponse(content_type='text/csv; charset=utf-8')
+        response['Content-Disposition'] = (
+            f'attachment; filename="customer-{customer.id}-statement.csv"'
+        )
+        # BOM for Excel UTF-8, written once (see invoice export_csv).
+        response.write('\ufeff')
+        writer = csv.writer(response)
+        writer.writerow(['تاریخ', 'شرح', 'شماره فاکتور',
+                         'بدهکار (تومان)', 'بستانکار (تومان)', 'مانده (تومان)'])
+        balance = Decimal(0)
+        total_debit = Decimal(0)
+        total_credit = Decimal(0)
+        for when, _kind, _id, description, number, debit, credit in entries:
+            balance += debit - credit
+            total_debit += debit
+            total_credit += credit
+            writer.writerow([safe_spreadsheet_cell(value) for value in [
+                jalali_date(when),
+                description,
+                number,
+                int(debit) if debit else '',
+                int(credit) if credit else '',
+                int(balance),
+            ]])
+        writer.writerow(['', 'جمع', '', int(total_debit), int(total_credit),
+                         int(balance)])
+        return response
+
     @action(detail=False, methods=['get'])
     def search_by_vehicle(self, request):
         """Find customers by vehicle info"""

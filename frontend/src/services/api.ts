@@ -183,6 +183,8 @@ export const customersAPI = {
   invoices: (id: Id) => api.get(`customers/${id}/invoices/`),
   exportCsv: (params: Params = {}) =>
     api.get("customers/export_csv/", { params, responseType: "blob" }),
+  statementCsv: (id: Id) =>
+    api.get(`customers/${id}/statement_csv/`, { responseType: "blob" }),
   searchByVehicle: (params: Params) =>
     api.get("customers/search_by_vehicle/", { params }),
 };
