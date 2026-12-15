@@ -70,18 +70,52 @@ class ExpenseViewSet(viewsets.ModelViewSet):
         record_audit(user=self.request.user, instance=instance, action='delete', before=before)
         instance.delete()
 
-    def get_queryset(self):
+    def _filtered_queryset(self):
+        """Expenses matching the list filters.
+
+        The list and its summary cards must describe the same subset:
+        when the owner narrows the page to the current Jalali month, a
+        category, or a search term, the headline total follows those
+        rows instead of silently staying all-time. ``category=none``
+        selects uncategorised expenses (the category select's
+        «بدون دسته» option); malformed filter values are a client
+        error, not a 500.
+        """
+        from rest_framework.exceptions import ValidationError
+
         qs = Expense.objects.select_related('category').all()
-        cat = self.request.query_params.get('category', '')
-        date_from = self.request.query_params.get('date_from', '')
-        date_to = self.request.query_params.get('date_to', '')
-        if cat:
-            qs = qs.filter(category_id=cat)
-        if date_from:
-            qs = qs.filter(date__gte=date_from)
-        if date_to:
-            qs = qs.filter(date__lte=date_to)
+        category = self.request.query_params.get('category', '').strip()
+        if category == 'none':
+            qs = qs.filter(category__isnull=True)
+        elif category:
+            if not category.isdigit():
+                raise ValidationError({'category': 'دستهٔ هزینه معتبر نیست.'})
+            qs = qs.filter(category_id=int(category))
+
+        for param, lookup in (('date_from', 'date__gte'), ('date_to', 'date__lte')):
+            raw = self.request.query_params.get(param, '').strip()
+            if raw:
+                try:
+                    parsed = parse_date(raw)
+                except ValueError:
+                    parsed = None
+                if parsed is None:
+                    raise ValidationError({param: 'تاریخ معتبر نیست.'})
+                qs = qs.filter(**{lookup: parsed})
+
+        search = self.request.query_params.get('search', '').strip()
+        if search:
+            qs = qs.filter(
+                Q(title__icontains=search) |
+                Q(description__icontains=search) |
+                Q(category__name__icontains=search)
+            )
         return qs
+
+    def get_queryset(self):
+        if self.action in {'list', 'summary'}:
+            return self._filtered_queryset()
+        return Expense.objects.select_related('category').all()
 
     def check_permissions(self, request):
         super().check_permissions(request)
@@ -91,24 +125,23 @@ class ExpenseViewSet(viewsets.ModelViewSet):
 
     @action(detail=False, methods=['get'])
     def summary(self, request):
-        """Monthly expense summary"""
-        date_from = request.query_params.get('date_from', '')
-        date_to = request.query_params.get('date_to', '')
-        qs = Expense.objects.all()
-        if date_from:
-            qs = qs.filter(date__gte=date_from)
-        if date_to:
-            qs = qs.filter(date__lte=date_to)
-
-        total = qs.aggregate(t=Sum('amount'))['t'] or 0
+        """Expense totals for exactly the filtered list subset."""
+        qs = self._filtered_queryset()
+        totals = qs.aggregate(total=Sum('amount'), count=Count('id'))
         by_category = list(
-            qs.values('category__name', 'category__icon', 'category__color')
+            qs.values(
+                'category', 'category__name', 'category__icon', 'category__color',
+            )
             .annotate(total=Sum('amount'), count=Count('id'))
-            .order_by('-total')
+            .order_by('-total', 'category__name')
         )
         return Response({
-            'total': int(total),
-            'by_category': by_category,
+            'total': int(totals['total'] or 0),
+            'count': totals['count'],
+            'by_category': [
+                {**row, 'total': int(row['total'] or 0)}
+                for row in by_category
+            ],
         })
 
 class ChequeViewSet(viewsets.ModelViewSet):

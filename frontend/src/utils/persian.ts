@@ -129,6 +129,24 @@ export function jalaliMonthStartISO(d: Date = new Date()): string {
 }
 
 /**
+ * ISO range covering the whole Jalali month containing `d`, from its
+ * 1st to its last day (the day before the next month's 1st). Unlike
+ * a "month to date" range this includes future-dated rows inside the
+ * month, which is what a monthly expense view should total.
+ */
+export function jalaliMonthRangeISO(d: Date = new Date()): {
+  from: string;
+  to: string;
+} {
+  const { jy, jm } = jalaliYearMonth(d);
+  const from = toGregorianStr(jy, jm, 1);
+  const next = jm === 12 ? { jy: jy + 1, jm: 1 } : { jy, jm: jm + 1 };
+  const nextStart = new Date(`${toGregorianStr(next.jy, next.jm, 1)}T00:00:00`);
+  nextStart.setDate(nextStart.getDate() - 1);
+  return { from, to: _isoFromLocal(nextStart) };
+}
+
+/**
  * ISO range covering the whole Jalali month before the one containing
  * `d`: from its 1st to the day before this month's 1st.
  */

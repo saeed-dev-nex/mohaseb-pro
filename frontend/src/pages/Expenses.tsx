@@ -1,4 +1,10 @@
-import React, { useEffect, useState } from "react";
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import {
   expensesAPI,
   expenseCategoriesAPI,
@@ -6,7 +12,12 @@ import {
 } from "../services/api";
 import PriceInput from "../components/PriceInput";
 import JalaliDatePicker from "../components/JalaliDatePicker";
-import { toJalali, toPersianKeyboard } from "../utils/persian";
+import {
+  jalaliMonthRangeISO,
+  jalaliPrevMonthRangeISO,
+  toJalali,
+  toPersianKeyboard,
+} from "../utils/persian";
 import {
   Button,
   EmptyState,
@@ -55,6 +66,7 @@ type ExpenseForm = {
 };
 
 type CategorySummary = {
+  category?: number | null;
   category__icon?: string;
   category__name?: string | null;
   count: number;
@@ -63,7 +75,41 @@ type CategorySummary = {
 
 type ExpenseSummary = {
   total: number;
+  count?: number;
   by_category: CategorySummary[];
+};
+
+type ExpensePeriod = "current" | "previous" | "all";
+
+const PERIOD_OPTIONS: { value: ExpensePeriod; label: string }[] = [
+  { value: "current", label: "ماه جاری" },
+  { value: "previous", label: "ماه قبل" },
+  { value: "all", label: "همه" },
+];
+
+// The summary endpoint also requires the reports module; a user who may
+// see expenses but not reports still gets correct cards, totalled from
+// the very rows on screen (the list is unpaginated unless asked).
+const localSummary = (rows: ExpenseRow[]): ExpenseSummary => {
+  const byCategory = new Map<string, CategorySummary>();
+  for (const row of rows) {
+    const key = String(row.category ?? "none");
+    const bucket = byCategory.get(key) || {
+      category: row.category ?? null,
+      category__icon: row.category_icon,
+      category__name: row.category_name ?? null,
+      count: 0,
+      total: 0,
+    };
+    bucket.count += 1;
+    bucket.total += Number(row.amount) || 0;
+    byCategory.set(key, bucket);
+  }
+  return {
+    total: rows.reduce((sum, row) => sum + (Number(row.amount) || 0), 0),
+    count: rows.length,
+    by_category: [...byCategory.values()].sort((a, b) => b.total - a.total),
+  };
 };
 
 const DEFAULT_CATEGORIES = [
@@ -227,36 +273,84 @@ const Expenses = () => {
   }, []);
   const [saving, setSaving] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<ExpenseRow | null>(null);
+  // The page opens on the current Jalali month: «this month's spending»
+  // is the question owners ask, and the all-time list only grows.
+  const [period, setPeriod] = useState<ExpensePeriod>("current");
+  const [categoryFilter, setCategoryFilter] = useState("");
+  const [search, setSearch] = useState("");
+  const loadSeq = useRef(0);
 
-  const load = async () => {
+  const filterParams = useMemo(() => {
+    const params: Record<string, string> = {};
+    if (period !== "all") {
+      const range =
+        period === "current"
+          ? jalaliMonthRangeISO()
+          : jalaliPrevMonthRangeISO();
+      params.date_from = range.from;
+      params.date_to = range.to;
+    }
+    if (categoryFilter) params.category = categoryFilter;
+    if (search.trim()) params.search = search.trim();
+    return params;
+  }, [period, categoryFilter, search]);
+  const filtersActive =
+    period !== "all" || Boolean(categoryFilter) || Boolean(search.trim());
+
+  const load = useCallback(async () => {
+    const seq = ++loadSeq.current;
     setLoading(true);
     try {
-      const [expRes, catRes, sumRes] = await Promise.all([
-        expensesAPI.list(),
-        expenseCategoriesAPI.list(),
-        expensesAPI.summary(),
-      ]);
-      setExpenses(expRes.data.results || expRes.data);
-      setCategories(catRes.data.results || catRes.data);
-      setSummary(sumRes.data);
+      const expRes = await expensesAPI.list(filterParams);
+      if (seq !== loadSeq.current) return; // a newer filter already won
+      const rows: ExpenseRow[] = expRes.data.results || expRes.data;
+      setExpenses(rows);
+      try {
+        const sumRes = await expensesAPI.summary(filterParams);
+        if (seq === loadSeq.current) setSummary(sumRes.data);
+      } catch {
+        // No reports module (or a transient failure): total the rows
+        // on screen instead of blanking the page.
+        if (seq === loadSeq.current) setSummary(localSummary(rows));
+      }
+    } catch (e) {
+    } finally {
+      if (seq === loadSeq.current) setLoading(false);
+    }
+  }, [filterParams]);
+
+  const loadCategories = useCallback(async () => {
+    try {
+      const { data } = await expenseCategoriesAPI.list();
+      const list: ExpenseCategory[] = data.results || data;
+      if (list.length === 0) {
+        // Seed default categories if empty
+        await Promise.all(
+          DEFAULT_CATEGORIES.map((c) => expenseCategoriesAPI.create(c)),
+        );
+        const seeded = await expenseCategoriesAPI.list();
+        setCategories(seeded.data.results || seeded.data);
+      } else {
+        setCategories(list);
+      }
     } catch (e) {}
-    setLoading(false);
-  };
+  }, []);
 
   useEffect(() => {
     load();
     window.addEventListener("mohaseb:data-changed", load);
-    // Seed default categories if empty
-    expenseCategoriesAPI.list().then(({ data }) => {
-      const list = data.results || data;
-      if (list.length === 0) {
-        Promise.all(
-          DEFAULT_CATEGORIES.map((c) => expenseCategoriesAPI.create(c)),
-        ).then(() => load());
-      }
-    });
     return () => window.removeEventListener("mohaseb:data-changed", load);
-  }, []);
+  }, [load]);
+
+  useEffect(() => {
+    loadCategories();
+  }, [loadCategories]);
+
+  const resetFilters = () => {
+    setPeriod("current");
+    setCategoryFilter("");
+    setSearch("");
+  };
 
   const handleSave = async (form: ExpenseForm) => {
     setSaving(true);
@@ -303,17 +397,91 @@ const Expenses = () => {
         }
       />
 
+      {/* Period / category / search filters. The list and the summary
+          cards always describe the same subset. */}
+      <div className="bg-slate-800/50 border border-slate-700/50 rounded-2xl p-4 flex flex-col lg:flex-row lg:items-end gap-4">
+        <div>
+          <span className="text-xs text-slate-400 mb-1.5 block">بازه</span>
+          <div className="flex rounded-xl border border-slate-600/50 overflow-hidden">
+            {PERIOD_OPTIONS.map((option) => (
+              <button
+                key={option.value}
+                type="button"
+                aria-pressed={period === option.value}
+                onClick={() => setPeriod(option.value)}
+                className={`px-4 py-2.5 text-sm transition-all ${
+                  period === option.value
+                    ? "bg-blue-600 text-white"
+                    : "bg-slate-700/40 text-slate-300 hover:bg-slate-700"
+                }`}
+              >
+                {option.label}
+              </button>
+            ))}
+          </div>
+        </div>
+        <div className="flex-1 min-w-0">
+          <label
+            htmlFor="expense-search"
+            className="text-xs text-slate-400 mb-1.5 block"
+          >
+            جستجو
+          </label>
+          <input
+            id="expense-search"
+            type="text"
+            value={search}
+            onChange={(e) => setSearch(toPersianKeyboard(e.target.value))}
+            placeholder="عنوان، توضیحات یا دسته…"
+            className={inp}
+          />
+        </div>
+        <div className="w-full lg:w-56">
+          <label
+            htmlFor="expense-category-filter"
+            className="text-xs text-slate-400 mb-1.5 block"
+          >
+            دسته‌بندی
+          </label>
+          <select
+            id="expense-category-filter"
+            value={categoryFilter}
+            onChange={(e) => setCategoryFilter(e.target.value)}
+            className={inp}
+          >
+            <option value="">همه دسته‌ها</option>
+            <option value="none">بدون دسته</option>
+            {categories.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.icon} {c.name}
+              </option>
+            ))}
+          </select>
+        </div>
+        {(period !== "current" || categoryFilter || search.trim()) && (
+          <button
+            type="button"
+            onClick={resetFilters}
+            className="px-4 py-2.5 rounded-xl border border-slate-600 text-slate-300 text-sm hover:bg-slate-700 transition-all shrink-0"
+          >
+            بازنشانی فیلترها
+          </button>
+        )}
+      </div>
+
       {/* Summary Cards */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
         <StatCard
-          label="کل هزینه‌ها"
+          label={filtersActive ? "مجموع هزینه‌های انتخاب‌شده" : "کل هزینه‌ها"}
           value={fmt(summary.total) + " تومان"}
           icon={<BanknoteIcon />}
           color="red"
         />
         <StatCard
-          label="تعداد هزینه‌ها"
-          value={expenses.length}
+          label={
+            filtersActive ? "تعداد هزینه‌های انتخاب‌شده" : "تعداد هزینه‌ها"
+          }
+          value={fmt(summary.count ?? expenses.length)}
           icon={<FileTextIcon />}
           color="blue"
         />
@@ -329,7 +497,7 @@ const Expenses = () => {
       {summary.by_category.length > 0 && (
         <div className="bg-slate-800/50 border border-slate-700/50 rounded-2xl p-5">
           <h3 className="text-white font-semibold text-sm mb-4">
-            📊 هزینه به تفکیک دسته
+            📊 هزینه به تفکیک دسته{filtersActive ? " (بازهٔ انتخاب‌شده)" : ""}
           </h3>
           <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
             {summary.by_category.map((c, i) => (
@@ -360,8 +528,23 @@ const Expenses = () => {
         <div className="bg-slate-800/50 border border-slate-700/50 rounded-2xl">
           <EmptyState
             icon={<BanknoteIcon />}
-            title="هنوز هزینه‌ای ثبت نشده"
-            description="با دکمه «ثبت هزینه» اولین هزینه خود را ثبت کنید"
+            title={
+              filtersActive
+                ? "هزینه‌ای با این فیلترها یافت نشد"
+                : "هنوز هزینه‌ای ثبت نشده"
+            }
+            description={
+              filtersActive
+                ? "بازه، دسته یا عبارت جستجو را تغییر دهید؛ یا فیلترها را بازنشانی کنید."
+                : "با دکمه «ثبت هزینه» اولین هزینه خود را ثبت کنید"
+            }
+            action={
+              filtersActive ? (
+                <Button variant="ghost" onClick={resetFilters}>
+                  بازنشانی فیلترها
+                </Button>
+              ) : undefined
+            }
           />
         </div>
       ) : (
