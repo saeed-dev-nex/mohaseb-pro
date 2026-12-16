@@ -278,6 +278,7 @@ const Expenses = () => {
   const [period, setPeriod] = useState<ExpensePeriod>("current");
   const [categoryFilter, setCategoryFilter] = useState("");
   const [search, setSearch] = useState("");
+  const [exporting, setExporting] = useState(false);
   const loadSeq = useRef(0);
 
   const filterParams = useMemo(() => {
@@ -374,6 +375,26 @@ const Expenses = () => {
     }
   };
 
+  // The accountant's copy of exactly what is on screen: the export
+  // takes the same period/category/search filters as the list and
+  // the summary cards, so its totals row matches the cards.
+  const handleExportCsv = async () => {
+    setExporting(true);
+    try {
+      const { data } = await expensesAPI.exportCsv(filterParams);
+      const url = URL.createObjectURL(data);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "expenses.csv";
+      a.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch {
+      alert("خطا در دانلود");
+    } finally {
+      setExporting(false);
+    }
+  };
+
   const handleDelete = async () => {
     if (!deleteTarget) return;
     try {
@@ -390,10 +411,19 @@ const Expenses = () => {
         title="مدیریت هزینه‌ها"
         description="ثبت و پیگیری هزینه‌های کسب‌وکار"
         actions={
-          <Button variant="primary" onClick={() => setModal("add")}>
-            <PlusIcon className="h-4 w-4" />
-            ثبت هزینه
-          </Button>
+          <>
+            <Button
+              variant="outline"
+              onClick={handleExportCsv}
+              disabled={exporting || expenses.length === 0}
+            >
+              خروجی CSV
+            </Button>
+            <Button variant="primary" onClick={() => setModal("add")}>
+              <PlusIcon className="h-4 w-4" />
+              ثبت هزینه
+            </Button>
+          </>
         }
       />
 

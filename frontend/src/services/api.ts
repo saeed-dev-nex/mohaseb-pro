@@ -349,6 +349,8 @@ export const expensesAPI = {
   update: (id: Id, data: Payload) => api.put(`expenses/${id}/`, data),
   delete: (id: Id) => api.delete(`expenses/${id}/`),
   summary: (params: Params = {}) => api.get("expenses/summary/", { params }),
+  exportCsv: (params: Params = {}) =>
+    api.get("expenses/export_csv/", { params, responseType: "blob" }),
 };
 
 // ---- Staff ----

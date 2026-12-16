@@ -42,6 +42,7 @@ from ..pagination import OptionalPageNumberPagination
 
 from .common import HasModuleAccess
 from ..module_access import effective_modules
+from ..services.money import safe_spreadsheet_cell
 
 class ExpenseCategoryViewSet(viewsets.ModelViewSet):
     permission_classes = [IsAuthenticated, HasModuleAccess]
@@ -143,6 +144,49 @@ class ExpenseViewSet(viewsets.ModelViewSet):
                 for row in by_category
             ],
         })
+
+    @action(detail=False, methods=['get'])
+    def export_csv(self, request):
+        """The filtered expenses as CSV, for the accountant.
+
+        The page can already narrow to a Jalali month, a category, or
+        a search term, but handing that subset over meant screenshots
+        or retyping: the only expense export was buried in the
+        all-invoices Excel report. This exports exactly the rows the
+        list and summary describe — same ``_filtered_queryset``, so
+        the totals row always equals the summary card for the same
+        filters — oldest first, with Jalali dates because the file
+        goes to a person. It needs only the expenses module, like
+        the list itself: whoever may see these rows may download
+        them (the summary's extra reports gate is about report
+        aggregates, not about hiding rows already on screen).
+        """
+        import csv
+
+        from ..jalali import gregorian_to_jalali
+
+        expenses = list(self._filtered_queryset().order_by('date', 'id'))
+
+        response = HttpResponse(content_type='text/csv; charset=utf-8')
+        response['Content-Disposition'] = 'attachment; filename="expenses.csv"'
+        # BOM for Excel UTF-8, written once (see invoice export_csv).
+        response.write('\ufeff')
+        writer = csv.writer(response)
+        writer.writerow(['تاریخ', 'عنوان', 'دسته', 'مبلغ (تومان)', 'توضیحات'])
+        total = 0
+        for expense in expenses:
+            jy, jm, jd = gregorian_to_jalali(
+                expense.date.year, expense.date.month, expense.date.day)
+            total += int(expense.amount)
+            writer.writerow([safe_spreadsheet_cell(value) for value in [
+                f'{jy:04d}/{jm:02d}/{jd:02d}',
+                expense.title,
+                expense.category.name if expense.category else 'بدون دسته',
+                int(expense.amount),
+                expense.description or '',
+            ]])
+        writer.writerow(['', 'جمع', '', total, ''])
+        return response
 
 class ChequeViewSet(viewsets.ModelViewSet):
     permission_classes = [IsAuthenticated, HasModuleAccess]
