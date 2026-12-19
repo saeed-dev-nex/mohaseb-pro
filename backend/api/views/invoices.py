@@ -53,7 +53,7 @@ class InvoiceViewSet(viewsets.ModelViewSet):
         from ..module_access import effective_modules
         from rest_framework.exceptions import PermissionDenied
         modules = effective_modules(request.user)
-        if self.action in {'report', 'export_excel', 'export_csv', 'history', 'aging'} and 'reports' not in modules:
+        if self.action in {'report', 'export_excel', 'export_csv', 'payments_export_csv', 'history', 'aging'} and 'reports' not in modules:
             raise PermissionDenied('دسترسی به ماژول گزارشات لازم است.')
         # Reports/Excel contain expense totals and rows: reject the whole report
         # instead of leaking expenses or presenting an incomplete profit figure.
@@ -738,6 +738,103 @@ class InvoiceViewSet(viewsets.ModelViewSet):
                 inv.due_date.isoformat() if inv.due_date else '',
                 inv.customer.phone if inv.customer and inv.customer.phone else '',
             ]])
+        return response
+
+    @action(detail=False, methods=['get'])
+    def payments_export_csv(self, request):
+        """Receipts book: recorded payments by *payment* date, as CSV.
+
+        Every other export is keyed by the invoice's issue date, so
+        "what came in today, and how much of it was cash versus card?"
+        — the end-of-day drawer/POS reconciliation — had no answer: a
+        payment settling last month's invoice today was invisible in
+        today's report and buried in last month's. This exports the
+        payments whose ``paid_at`` falls in the range (local dates,
+        both ends inclusive), oldest first like a cash book, with a
+        subtotal per payment method and a grand total, so the cash
+        subtotal can be checked against the drawer and the card
+        subtotal against the POS settlement.
+
+        Only recorded payments appear: a legacy paid invoice with no
+        payment rows settled at some unknown time by some unknown
+        method, so inventing a receipt for it would corrupt the very
+        reconciliation this file exists for. A payment on a since-
+        cancelled invoice still appears (the money was received;
+        refunds are not modelled) with the invoice status shown, so
+        the owner can spot it instead of the total silently moving.
+        Malformed filters are a 400, not a 500.
+        """
+        import csv
+
+        from rest_framework.exceptions import ValidationError
+
+        from ..jalali import gregorian_to_jalali
+
+        qs = (
+            InvoicePayment.objects
+            .select_related('invoice__customer', 'created_by')
+            .order_by('paid_at', 'id')
+        )
+        for param, lookup in (('date_from', 'paid_at__date__gte'),
+                              ('date_to', 'paid_at__date__lte')):
+            raw = request.query_params.get(param, '').strip()
+            if raw:
+                try:
+                    parsed = parse_date(raw)
+                except ValueError:
+                    parsed = None
+                if parsed is None:
+                    raise ValidationError({param: 'تاریخ معتبر نیست.'})
+                qs = qs.filter(**{lookup: parsed})
+        method = request.query_params.get('method', '').strip()
+        if method:
+            if method not in dict(InvoicePayment.METHOD_CHOICES):
+                raise ValidationError({'method': 'روش پرداخت معتبر نیست.'})
+            qs = qs.filter(method=method)
+
+        def jalali_datetime(value):
+            if value is None:
+                return ''
+            local = timezone.localtime(value)
+            jy, jm, jd = gregorian_to_jalali(local.year, local.month, local.day)
+            return f'{jy:04d}/{jm:02d}/{jd:02d} {local:%H:%M}'
+
+        response = HttpResponse(content_type='text/csv; charset=utf-8')
+        response['Content-Disposition'] = 'attachment; filename="payments.csv"'
+        # BOM for Excel UTF-8, written once (see export_csv above).
+        response.write('\ufeff')
+        writer = csv.writer(response)
+        writer.writerow([
+            'تاریخ پرداخت', 'شماره فاکتور', 'مشتری', 'روش پرداخت',
+            'مبلغ (تومان)', 'مرجع', 'ثبت‌کننده', 'وضعیت فاکتور', 'توضیحات',
+        ])
+        totals = {}
+        grand_total = 0
+        for payment in qs:
+            amount = int(payment.amount)
+            totals[payment.method] = totals.get(payment.method, 0) + amount
+            grand_total += amount
+            invoice = payment.invoice
+            writer.writerow([safe_spreadsheet_cell(value) for value in [
+                jalali_datetime(payment.paid_at),
+                invoice.invoice_number,
+                invoice.customer.name if invoice.customer else '',
+                payment.get_method_display(),
+                amount,
+                payment.reference or '',
+                (payment.created_by.get_full_name()
+                 or payment.created_by.username) if payment.created_by else '',
+                invoice.get_status_display(),
+                payment.note or '',
+            ]])
+        # Subtotals in METHOD_CHOICES order (cash first — the drawer
+        # count), only for methods that actually received money.
+        for key, label in InvoicePayment.METHOD_CHOICES:
+            if key in totals:
+                writer.writerow([f'جمع {label}', '', '', '', totals[key],
+                                 '', '', '', ''])
+        writer.writerow(['جمع کل دریافت‌ها', '', '', '', grand_total,
+                         '', '', '', ''])
         return response
 
     @action(detail=False, methods=['post'])

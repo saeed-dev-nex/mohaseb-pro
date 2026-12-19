@@ -394,6 +394,7 @@ const Cheques = () => {
     status: "",
     search: "",
   });
+  const [exporting, setExporting] = useState(false);
 
   const loadData = async () => {
     setLoading(true);
@@ -478,6 +479,26 @@ const Cheques = () => {
     }
   };
 
+  // The accountant's/bank's copy of exactly what is on screen: the
+  // export takes the same type/status/search filters as the list, so
+  // narrowing to pending incoming cheques downloads just those.
+  const handleExportCsv = async () => {
+    setExporting(true);
+    try {
+      const { data } = await chequesAPI.exportCsv(filters);
+      const url = URL.createObjectURL(data);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "cheques.csv";
+      a.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch {
+      alert("خطا در دانلود");
+    } finally {
+      setExporting(false);
+    }
+  };
+
   const handleQuickStatus = async (cheque: ChequeRow, newStatus: string) => {
     setError("");
     try {
@@ -519,15 +540,24 @@ const Cheques = () => {
         title="مدیریت چک‌ها"
         description="ثبت، پیگیری و یادآوری چک‌های دریافتی و پرداختی"
         actions={
-          <Button
-            variant="primary"
-            onClick={() => {
-              setFormError("");
-              setModal("add");
-            }}
-          >
-            ثبت چک جدید
-          </Button>
+          <>
+            <Button
+              variant="outline"
+              onClick={handleExportCsv}
+              disabled={exporting || cheques.length === 0}
+            >
+              خروجی CSV
+            </Button>
+            <Button
+              variant="primary"
+              onClick={() => {
+                setFormError("");
+                setModal("add");
+              }}
+            >
+              ثبت چک جدید
+            </Button>
+          </>
         }
       />
 

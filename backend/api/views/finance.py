@@ -194,30 +194,110 @@ class ChequeViewSet(viewsets.ModelViewSet):
     serializer_class = ChequeSerializer
     pagination_class = OptionalPageNumberPagination
 
-    def get_queryset(self):
-        qs = Cheque.objects.select_related('customer').all()
-        status_filter = self.request.query_params.get('status', '')
-        type_filter = self.request.query_params.get('type', '')
-        search = self.request.query_params.get('search', '')
-        date_from = self.request.query_params.get('date_from', '')
-        date_to = self.request.query_params.get('date_to', '')
+    def _filtered_queryset(self):
+        """Cheques matching the list filters.
 
+        The list and its CSV export must describe the same subset:
+        when the owner narrows the page to pending incoming cheques
+        or searches a bank, the downloaded file follows those rows
+        instead of silently containing every cheque. Malformed
+        filter values are a client error, not a 500 (an unparseable
+        ``date_from`` used to reach the ORM as-is).
+        """
+        from rest_framework.exceptions import ValidationError
+
+        qs = Cheque.objects.select_related('customer').all()
+        status_filter = self.request.query_params.get('status', '').strip()
         if status_filter:
+            if status_filter not in dict(Cheque.STATUS_CHOICES):
+                raise ValidationError({'status': 'وضعیت چک معتبر نیست.'})
             qs = qs.filter(status=status_filter)
+        type_filter = self.request.query_params.get('type', '').strip()
         if type_filter:
+            if type_filter not in dict(Cheque.TYPE_CHOICES):
+                raise ValidationError({'type': 'نوع چک معتبر نیست.'})
             qs = qs.filter(type=type_filter)
+        search = self.request.query_params.get('search', '').strip()
         if search:
             qs = qs.filter(
                 Q(cheque_number__icontains=search) |
                 Q(bank_name__icontains=search) |
                 Q(customer__name__icontains=search)
             )
-        if date_from:
-            qs = qs.filter(due_date__gte=date_from)
-        if date_to:
-            qs = qs.filter(due_date__lte=date_to)
-
+        for param, lookup in (('date_from', 'due_date__gte'),
+                              ('date_to', 'due_date__lte')):
+            raw = self.request.query_params.get(param, '').strip()
+            if raw:
+                try:
+                    parsed = parse_date(raw)
+                except ValueError:
+                    parsed = None
+                if parsed is None:
+                    raise ValidationError({param: 'تاریخ معتبر نیست.'})
+                qs = qs.filter(**{lookup: parsed})
         return qs
+
+    def get_queryset(self):
+        if self.action in {'list', 'export_csv'}:
+            return self._filtered_queryset()
+        return Cheque.objects.select_related('customer').all()
+
+    @action(detail=False, methods=['get'])
+    def export_csv(self, request):
+        """The filtered cheques as CSV, for the accountant or bank.
+
+        The page can already narrow by type, status, and search, but
+        handing that subset over (say, pending incoming cheques for
+        the bank run) meant screenshots or retyping. This exports
+        exactly the rows the list shows — same ``_filtered_queryset``
+        — in due-date order, with Jalali dates because the file goes
+        to a person. Incoming and outgoing money are totalled
+        separately: one mixed sum would net cheques the business is
+        owed against cheques it owes, which is exactly the confusion
+        the summary cards avoid. It needs only the cheques module,
+        like the list itself.
+        """
+        import csv
+
+        from ..jalali import gregorian_to_jalali
+
+        def jalali(day):
+            if day is None:
+                return ''
+            jy, jm, jd = gregorian_to_jalali(day.year, day.month, day.day)
+            return f'{jy:04d}/{jm:02d}/{jd:02d}'
+
+        cheques = list(self._filtered_queryset().order_by('due_date', 'id'))
+
+        response = HttpResponse(content_type='text/csv; charset=utf-8')
+        response['Content-Disposition'] = 'attachment; filename="cheques.csv"'
+        # BOM for Excel UTF-8, written once (see invoice export_csv).
+        response.write('\ufeff')
+        writer = csv.writer(response)
+        writer.writerow([
+            'شماره چک', 'بانک', 'شعبه', 'مشتری', 'نوع', 'وضعیت',
+            'مبلغ (تومان)', 'تاریخ صدور', 'تاریخ سررسید', 'توضیحات',
+        ])
+        totals = {'incoming': 0, 'outgoing': 0}
+        for cheque in cheques:
+            totals[cheque.type] += int(cheque.amount)
+            writer.writerow([safe_spreadsheet_cell(value) for value in [
+                cheque.cheque_number,
+                cheque.bank_name,
+                cheque.branch or '',
+                cheque.customer.name if cheque.customer else '',
+                cheque.get_type_display(),
+                cheque.get_status_display(),
+                int(cheque.amount),
+                jalali(cheque.issue_date),
+                jalali(cheque.due_date),
+                cheque.description or '',
+            ]])
+        writer.writerow(['جمع دریافتی', '', '', '', '', '',
+                         totals['incoming'], '', '', ''])
+        writer.writerow(['جمع پرداختی', '', '', '', '', '',
+                         totals['outgoing'], '', '', ''])
+        return response
 
     @action(detail=False, methods=['get'])
     def summary(self, request):

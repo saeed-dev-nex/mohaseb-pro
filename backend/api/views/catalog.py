@@ -41,6 +41,7 @@ from ..pagination import OptionalPageNumberPagination
 
 
 from .common import CanManageSettings, HasModuleAccess
+from ..services.money import safe_spreadsheet_cell
 
 
 class ServicePackagePermission(BasePermission):
@@ -77,12 +78,79 @@ class ServiceViewSet(viewsets.ModelViewSet):
     serializer_class = ServiceSerializer
     pagination_class = OptionalPageNumberPagination
 
-    def get_queryset(self):
+    def _filtered_queryset(self):
+        """Services matching the list filters.
+
+        The list and its price-list CSV export must describe the same
+        subset: when the owner searches a title or narrows to active
+        services, the downloaded file follows those rows instead of
+        silently containing every service. ``active`` keeps accepting
+        the historical ``true`` (and ``1``/``false``/``0``); anything
+        else is a client error, not silently ignored.
+        """
+        from rest_framework.exceptions import ValidationError
+
         qs = Service.objects.all()
-        active_only = self.request.query_params.get('active', None)
-        if active_only == 'true':
-            qs = qs.filter(is_active=True)
+        active = self.request.query_params.get('active', '').strip().lower()
+        if active:
+            if active in ('true', '1'):
+                qs = qs.filter(is_active=True)
+            elif active in ('false', '0'):
+                qs = qs.filter(is_active=False)
+            else:
+                raise ValidationError({'active': 'فیلتر وضعیت معتبر نیست.'})
+        search = self.request.query_params.get('search', '').strip()
+        if search:
+            qs = qs.filter(
+                Q(title__icontains=search) |
+                Q(description__icontains=search)
+            )
         return qs
+
+    def get_queryset(self):
+        if self.action in {'list', 'export_csv'}:
+            return self._filtered_queryset()
+        return Service.objects.all()
+
+    @action(detail=False, methods=['get'])
+    def export_csv(self, request):
+        """The filtered services as a price-list CSV.
+
+        The services page shows the tariffs as cards, but handing the
+        price list to a customer or the accountant meant screenshots
+        or retyping. This exports exactly the rows the list shows —
+        same ``_filtered_queryset``, title order — so narrowing to
+        active services downloads the current price list. The extra
+        price stays blank when the service has no extra item, so a
+        stale stored value never reads as a charge. It needs only
+        the services module, like the list itself.
+        """
+        import csv
+
+        services = list(self._filtered_queryset().order_by('title', 'id'))
+
+        response = HttpResponse(content_type='text/csv; charset=utf-8')
+        response['Content-Disposition'] = 'attachment; filename="services.csv"'
+        # BOM for Excel UTF-8, written once (see invoice export_csv).
+        response.write('\ufeff')
+        writer = csv.writer(response)
+        writer.writerow([
+            'عنوان خدمت', 'توضیحات', 'مبلغ پرداختی پیش‌فرض (تومان)',
+            'برچسب خدمت اضافه', 'مبلغ اضافه پیش‌فرض (تومان)',
+            'برچسب کارمزد', 'کارمزد پیش‌فرض (تومان)', 'وضعیت',
+        ])
+        for service in services:
+            writer.writerow([safe_spreadsheet_cell(value) for value in [
+                service.title,
+                service.description or '',
+                int(service.default_main_price),
+                (service.extra_label or '') if service.has_extra else '',
+                int(service.default_extra_price) if service.has_extra else '',
+                service.commission_label or 'کارمزد',
+                int(service.default_commission),
+                'فعال' if service.is_active else 'غیرفعال',
+            ]])
+        return response
 
 class VehicleTypeViewSet(viewsets.ModelViewSet):
     permission_classes = [IsAuthenticated, HasModuleAccess]

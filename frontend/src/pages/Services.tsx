@@ -19,6 +19,7 @@ import {
   Spinner,
 } from "../components/ui";
 import { formatApiError } from "../utils/apiError";
+import { servicesAPI } from "../services/api";
 
 const fmt = (n: number | string | null | undefined) =>
   new Intl.NumberFormat("fa-IR").format(Number(n) || 0);
@@ -240,7 +241,15 @@ const ServiceModal = ({
 // ── Main ──────────────────────────────────────────────────────
 const Services = () => {
   const queryClient = useQueryClient();
-  const { data, isFetching, error: loadError, refetch } = useServices();
+  const [search, setSearch] = useState("");
+  const [statusFilter, setStatusFilter] = useState("");
+  const [exporting, setExporting] = useState(false);
+  // The list and the price-list export share these filters, so what
+  // is on screen is exactly what downloads.
+  const filters: Record<string, string> = {};
+  if (search.trim()) filters.search = search.trim();
+  if (statusFilter) filters.active = statusFilter;
+  const { data, isFetching, error: loadError, refetch } = useServices(filters);
   const list = (data ?? []) as ServiceRow[];
   const loading = isFetching;
   const createService = useCreateService();
@@ -314,6 +323,23 @@ const Services = () => {
     }
   };
 
+  const handleExportCsv = async () => {
+    setExporting(true);
+    try {
+      const { data } = await servicesAPI.exportCsv(filters);
+      const url = URL.createObjectURL(data);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "services.csv";
+      a.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch {
+      alert("خطا در دانلود");
+    } finally {
+      setExporting(false);
+    }
+  };
+
   return (
     <div className="space-y-6">
       {/* Header */}
@@ -321,17 +347,47 @@ const Services = () => {
         title="خدمات"
         description="مدیریت خدمات و تعرفه‌ها"
         actions={
-          <Button
-            variant="primary"
-            onClick={() => {
-              setFormError("");
-              setModal("add");
-            }}
-          >
-            افزودن خدمت
-          </Button>
+          <>
+            <Button
+              variant="outline"
+              onClick={handleExportCsv}
+              disabled={exporting || list.length === 0}
+            >
+              خروجی لیست قیمت (CSV)
+            </Button>
+            <Button
+              variant="primary"
+              onClick={() => {
+                setFormError("");
+                setModal("add");
+              }}
+            >
+              افزودن خدمت
+            </Button>
+          </>
         }
       />
+
+      {/* Search / status filter */}
+      <div className="flex flex-col sm:flex-row gap-3">
+        <input
+          className={`${inp} sm:flex-1`}
+          value={search}
+          onChange={(e) => setSearch(toPersianKeyboard(e.target.value))}
+          placeholder="جستجو در عنوان یا توضیحات خدمت…"
+          aria-label="جستجوی خدمت"
+        />
+        <select
+          className={`${inp} sm:w-44`}
+          value={statusFilter}
+          onChange={(e) => setStatusFilter(e.target.value)}
+          aria-label="فیلتر وضعیت خدمت"
+        >
+          <option value="">همهٔ وضعیت‌ها</option>
+          <option value="true">فقط فعال</option>
+          <option value="false">فقط غیرفعال</option>
+        </select>
+      </div>
 
       {loadError && (
         <div>
@@ -350,9 +406,15 @@ const Services = () => {
       ) : loadError && data === undefined ? null : list.length === 0 ? (
         <div className="text-center py-16 bg-slate-800/50 border border-slate-700/50 rounded-2xl">
           <p className="text-4xl mb-3">⚙️</p>
-          <p className="text-slate-300 font-medium text-lg">خدمتی تعریف نشده</p>
+          <p className="text-slate-300 font-medium text-lg">
+            {search.trim() || statusFilter
+              ? "خدمتی با این جستجو یا فیلتر یافت نشد"
+              : "خدمتی تعریف نشده"}
+          </p>
           <p className="text-slate-500 text-sm mt-1">
-            با کلیک روی افزودن خدمت، اولین سرویس خود را ایجاد کنید
+            {search.trim() || statusFilter
+              ? "جستجو یا فیلتر وضعیت را تغییر دهید"
+              : "با کلیک روی افزودن خدمت، اولین سرویس خود را ایجاد کنید"}
           </p>
         </div>
       ) : (

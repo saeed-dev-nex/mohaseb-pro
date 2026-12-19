@@ -192,6 +192,8 @@ export const customersAPI = {
 // ---- Services ----
 export const servicesAPI = {
   list: (params: Params = {}) => api.get("services/", { params }),
+  exportCsv: (params: Params = {}) =>
+    api.get("services/export_csv/", { params, responseType: "blob" }),
   create: (data: Payload) => api.post("services/", data),
   update: (id: Id, data: Payload) => api.put(`services/${id}/`, data),
   patch: (id: Id, data: Payload) => api.patch(`services/${id}/`, data),
@@ -228,6 +230,11 @@ export const invoicesAPI = {
     api.get("invoices/export_excel/", { params, responseType: "blob" }),
   exportCsv: (params: Params = {}) =>
     api.get("invoices/export_csv/", { params, responseType: "blob" }),
+  exportPaymentsCsv: (params: Params = {}) =>
+    api.get("invoices/payments_export_csv/", {
+      params,
+      responseType: "blob",
+    }),
   quickCreate: (data: Payload) => api.post("invoices/quick_create/", data),
   requestEdit: (id: Id, reason?: string) =>
     api.post(`invoices/${id}/request-edit/`, reason ? { reason } : {}),
@@ -516,6 +523,8 @@ export const usersAPI = {
 export const chequesAPI = {
   list: (params: Params = {}) => api.get("cheques/", { params }),
   summary: () => api.get("cheques/summary/"),
+  exportCsv: (params: Params = {}) =>
+    api.get("cheques/export_csv/", { params, responseType: "blob" }),
   create: (data: Payload) => api.post("cheques/", data),
   update: (id: Id, data: Payload) => api.put(`cheques/${id}/`, data),
   patch: (id: Id, data: Payload) => api.patch(`cheques/${id}/`, data),

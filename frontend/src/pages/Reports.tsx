@@ -221,6 +221,34 @@ const Reports = () => {
               <FileTextIcon className="h-4 w-4" />
               خروجی CSV
             </button>
+            <button
+              onClick={async () => {
+                showWaiting("در حال آماده‌سازی دفتر دریافت‌ها…");
+                try {
+                  // Receipts are keyed by payment date, not invoice
+                  // date/status, so only the date range carries over:
+                  // this is the drawer/POS reconciliation file.
+                  const { data } = await invoicesAPI.exportPaymentsCsv({
+                    date_from: dateFrom,
+                    date_to: dateTo,
+                  });
+                  const url = URL.createObjectURL(data);
+                  const a = document.createElement("a");
+                  a.href = url;
+                  a.download = `payments_${dateFrom}_${dateTo}.csv`;
+                  a.click();
+                  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+                } catch {
+                  alert("خطا در دانلود دفتر دریافت‌ها");
+                } finally {
+                  hideWaiting();
+                }
+              }}
+              className="px-4 py-2.5 rounded-xl bg-emerald-600/20 border border-emerald-500/30 hover:bg-emerald-600/30 text-emerald-400 text-sm transition-all flex items-center gap-2"
+            >
+              <FileTextIcon className="h-4 w-4" />
+              دفتر دریافت‌ها (CSV)
+            </button>
           </div>
         }
       />
