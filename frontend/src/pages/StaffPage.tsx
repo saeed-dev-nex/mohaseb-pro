@@ -1,5 +1,6 @@
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { staffAPI, apiErrorRawData } from "../services/api";
+import { jalaliMonthRangeISO, jalaliPrevMonthRangeISO } from "../utils/persian";
 import { Button, PageHeader, Spinner } from "../components/ui";
 import { HardHatIcon } from "../components/icons";
 
@@ -31,6 +32,16 @@ type StaffPerformance = {
   total_revenue: number;
   commission_earned: number;
 };
+
+// Commission is settled monthly, so the page opens on the current
+// Jalali month (like Expenses); "all" keeps the old all-time view.
+type StaffPeriod = "current" | "previous" | "all";
+
+const PERIOD_OPTIONS: { value: StaffPeriod; label: string }[] = [
+  { value: "current", label: "ماه جاری" },
+  { value: "previous", label: "ماه قبل" },
+  { value: "all", label: "همه" },
+];
 
 type StaffModalProps = {
   initial: StaffRow | null;
@@ -154,31 +165,43 @@ const StaffPage = () => {
   const [performances, setPerformances] = useState<
     Record<number, StaffPerformance>
   >({});
+  const [period, setPeriod] = useState<StaffPeriod>("current");
 
-  const load = async () => {
+  const load = useCallback(async () => {
     setLoading(true);
     try {
       const { data } = await staffAPI.list();
       const staffList = data.results || data;
       setList(staffList);
-      // Load performance for each staff
+      // Performance for the selected Jalali period; the backend counts
+      // only issued (pending/paid) invoices, so cancelled/draft work
+      // never earns commission.
+      const params: Record<string, string> = {};
+      if (period !== "all") {
+        const range =
+          period === "current"
+            ? jalaliMonthRangeISO()
+            : jalaliPrevMonthRangeISO();
+        params.date_from = range.from;
+        params.date_to = range.to;
+      }
       const perfs: Record<number, StaffPerformance> = {};
       for (const s of staffList) {
         try {
-          const { data: perf } = await staffAPI.performance(s.id);
+          const { data: perf } = await staffAPI.performance(s.id, params);
           perfs[s.id] = perf;
         } catch {}
       }
       setPerformances(perfs);
     } catch {}
     setLoading(false);
-  };
+  }, [period]);
 
   useEffect(() => {
     load();
     window.addEventListener("mohaseb:data-changed", load);
     return () => window.removeEventListener("mohaseb:data-changed", load);
-  }, []);
+  }, [load]);
 
   const handleSave = async (form: StaffForm) => {
     setSaving(true);
@@ -217,6 +240,36 @@ const StaffPage = () => {
           </Button>
         }
       />
+
+      {/* Performance period: commission is settled monthly. */}
+      <div className="bg-slate-800/50 border border-slate-700/50 rounded-2xl p-4 flex items-end gap-4">
+        <div>
+          <span className="text-xs text-slate-400 mb-1.5 block">
+            بازهٔ عملکرد و پورسانت
+          </span>
+          <div className="flex rounded-xl border border-slate-600/50 overflow-hidden">
+            {PERIOD_OPTIONS.map((option) => (
+              <button
+                key={option.value}
+                type="button"
+                aria-pressed={period === option.value}
+                onClick={() => setPeriod(option.value)}
+                className={`px-4 py-2.5 text-sm transition-all ${
+                  period === option.value
+                    ? "bg-blue-600 text-white"
+                    : "bg-slate-700/40 text-slate-300 hover:bg-slate-700"
+                }`}
+              >
+                {option.label}
+              </button>
+            ))}
+          </div>
+        </div>
+        <p className="text-xs text-slate-500 pb-2.5">
+          فقط فاکتورهای صادرشده (پرداخت‌شده و پرداخت‌نشده) حساب می‌شوند؛
+          پیش‌نویس و لغوشده پورسانت ندارند.
+        </p>
+      </div>
 
       {loading ? (
         <Spinner size="lg" />

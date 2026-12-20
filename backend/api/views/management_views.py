@@ -260,16 +260,34 @@ class StaffViewSet(viewsets.ModelViewSet):
 
     @action(detail=True, methods=['get'])
     def performance(self, request, pk=None):
-        """Staff performance: how many items, total revenue"""
+        """Staff performance: how many items, total revenue.
+
+        Only issued invoices count (pending/paid): a draft was never
+        sold and a cancelled invoice must not earn commission. The
+        office-card-fee row is pass-through money, not service revenue,
+        so it never counts either. ``date_from``/``date_to`` bound the
+        invoice date inclusively; a malformed date is a 400, not a 500.
+        """
         staff = self.get_object()
         from ..models import InvoiceItem
-        items = InvoiceItem.objects.filter(staff=staff)
-        date_from = request.query_params.get('date_from', '')
-        date_to = request.query_params.get('date_to', '')
-        if date_from:
-            items = items.filter(invoice__date__date__gte=date_from)
-        if date_to:
-            items = items.filter(invoice__date__date__lte=date_to)
+        items = InvoiceItem.objects.filter(
+            staff=staff,
+            invoice__status__in=('pending', 'paid'),
+            is_office_card_fee=False,
+        )
+        for param, lookup in (
+            ('date_from', 'invoice__date__date__gte'),
+            ('date_to', 'invoice__date__date__lte'),
+        ):
+            raw = request.query_params.get(param, '').strip()
+            if raw:
+                try:
+                    parsed = parse_date(raw)
+                except ValueError:
+                    parsed = None
+                if parsed is None:
+                    raise ValidationError({param: 'تاریخ معتبر نیست.'})
+                items = items.filter(**{lookup: parsed})
 
         line_total = ExpressionWrapper(
             (F('main_price') + F('extra_price')) * F('quantity'),
