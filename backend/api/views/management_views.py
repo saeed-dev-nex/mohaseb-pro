@@ -140,21 +140,54 @@ class DashboardViewSet(viewsets.ViewSet):
                 'profit': int(revenue) - int(expense),
             })
 
-        # Top services
+        # Top services: issued invoices only (draft/cancelled were never
+        # sold), never the office-card-fee pass-through row, and the same
+        # amount rule as the reports page — (main + extra) * quantity —
+        # so the dashboard donut and Reports agree. Count is units sold.
         from ..models import InvoiceItem
+        from django.db.models.functions import NullIf
         top_services = list(
-            InvoiceItem.objects.values('service_title_snapshot')
-            .annotate(count=Count('id'), total=Sum('main_price'))
-            .order_by('-count')[:5]
+            InvoiceItem.objects.filter(
+                invoice__status__in=('pending', 'paid'),
+                is_office_card_fee=False,
+            )
+            .annotate(title=Coalesce(
+                NullIf(F('service_title_snapshot'), Value('')),
+                F('service__title'),
+                Value('سایر'),
+            ))
+            .values('title')
+            .annotate(
+                count=Sum('quantity'),
+                total=Sum((F('main_price') + F('extra_price')) * F('quantity')),
+            )
+            .order_by('-count', '-total')[:5]
         )
+        # Keep the historical payload key the frontend reads.
+        for row in top_services:
+            row['service_title_snapshot'] = row.pop('title')
+            row['total'] = int(row['total'] or 0)
 
-        # Top customers
+        # Top customers: same revenue scope as total_revenue above, but a
+        # draft/cancelled invoice never makes a "best customer", and the
+        # amount is the invoice final (tax/discount/commission/rounding),
+        # not the pre-adjustment total_amount.
+        final_expr = ExpressionWrapper(
+            F('total_amount')
+            + F('total_amount') * F('tax') / Value(Decimal('100'))
+            - F('discount') + F('commission_total') + F('rounding_amount'),
+            output_field=DecimalField(max_digits=18, decimal_places=2),
+        )
         top_customers = list(
             Invoice.objects.filter(Q(status='paid') | Q(commission_paid=True))
+            .exclude(status__in=('draft', 'cancelled'))
+            .exclude(customer__isnull=True)
             .values('customer__name')
-            .annotate(total=Sum('total_amount'), count=Count('id'))
+            .annotate(total=Sum(final_expr), count=Count('id'))
             .order_by('-total')[:5]
         )
+        for row in top_customers:
+            row['total'] = int(row['total'] or 0)
 
         # Recent invoices
         recent = Invoice.objects.select_related('customer').order_by('-date')[:8]
