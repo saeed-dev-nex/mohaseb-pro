@@ -46,6 +46,19 @@ from ..pagination import OptionalPageNumberPagination
 from .common import HasModuleAccess, IsManagerOrAdmin, IsSuperuser
 from ..module_access import effective_modules
 
+
+def _final_amount_expr():
+    """Invoice final amount as an ORM expression (mirrors
+    ``Invoice.final_amount``): total + tax - discount + commission
+    + rounding. Aggregates that rank or total issued invoices must use
+    this, never the pre-adjustment ``total_amount``."""
+    return ExpressionWrapper(
+        F('total_amount')
+        + F('total_amount') * F('tax') / Value(Decimal('100'))
+        - F('discount') + F('commission_total') + F('rounding_amount'),
+        output_field=DecimalField(max_digits=18, decimal_places=2),
+    )
+
 class DashboardViewSet(viewsets.ViewSet):
     permission_classes = [IsAuthenticated]
 
@@ -178,17 +191,11 @@ class DashboardViewSet(viewsets.ViewSet):
         # draft/cancelled invoice never makes a "best customer", and the
         # amount is the invoice final (tax/discount/commission/rounding),
         # not the pre-adjustment total_amount.
-        final_expr = ExpressionWrapper(
-            F('total_amount')
-            + F('total_amount') * F('tax') / Value(Decimal('100'))
-            - F('discount') + F('commission_total') + F('rounding_amount'),
-            output_field=DecimalField(max_digits=18, decimal_places=2),
-        )
         top_customers = list(
             Invoice.objects.filter(earned_commission)
             .exclude(customer__isnull=True)
             .values('customer__name')
-            .annotate(total=Sum(final_expr), count=Count('id'))
+            .annotate(total=Sum(_final_amount_expr()), count=Count('id'))
             .order_by('-total')[:5]
         )
         for row in top_customers:
@@ -507,7 +514,13 @@ class UserViewSet(viewsets.ModelViewSet):
         return None
 
     def _user_stats(self, user, start):
-        invoices = Invoice.objects.filter(created_by=user)
+        # "Invoices issued" means issued: a draft was never sold and a
+        # cancelled invoice must not inflate an operator's numbers (same
+        # scope as staff commission and the dashboard rankings). The
+        # total is the invoice final, not pre-adjustment total_amount.
+        invoices = Invoice.objects.filter(
+            created_by=user, status__in=('pending', 'paid'),
+        )
         payments = InvoicePayment.objects.filter(created_by=user)
         edit_requests = InvoiceEditRequest.objects.filter(requested_by=user)
         activity = AuditLog.objects.filter(user=user)
@@ -518,7 +531,7 @@ class UserViewSet(viewsets.ModelViewSet):
             activity = activity.filter(created_at__date__gte=start)
         invoice_totals = invoices.aggregate(
             count=Count('id'),
-            total=Coalesce(Sum('total_amount'), Value(Decimal('0')), output_field=DecimalField(max_digits=30, decimal_places=0)),
+            total=Coalesce(Sum(_final_amount_expr()), Value(Decimal('0')), output_field=DecimalField(max_digits=30, decimal_places=0)),
         )
         payment_totals = payments.aggregate(
             count=Count('id'),
@@ -584,11 +597,12 @@ class UserViewSet(viewsets.ModelViewSet):
             month_start, next_month_start = jalali_month_bounds(month_year, month_number)
             totals = Invoice.objects.filter(
                 created_by=user,
+                status__in=('pending', 'paid'),
                 date__date__gte=month_start,
                 date__date__lt=next_month_start,
             ).aggregate(
                 count=Count('id'),
-                total=Coalesce(Sum('total_amount'), Value(Decimal('0')), output_field=DecimalField(max_digits=30, decimal_places=0)),
+                total=Coalesce(Sum(_final_amount_expr()), Value(Decimal('0')), output_field=DecimalField(max_digits=30, decimal_places=0)),
             )
             series.append({
                 'label': jalali_month_label(month_year, month_number),
@@ -596,16 +610,21 @@ class UserViewSet(viewsets.ModelViewSet):
                 'total': int(totals['total'] or 0),
             })
 
+        # The list is headed "latest issued invoices", so it follows the
+        # same issued scope; the amount shown is the invoice final (the
+        # payload key is unchanged) so the list agrees with the stat card.
         recent_invoices = [
             {
                 'id': invoice.id,
                 'invoice_number': invoice.invoice_number,
                 'customer_name': invoice.customer.name if invoice.customer else '',
                 'status': invoice.status,
-                'total_amount': int(invoice.total_amount or 0),
+                'total_amount': int(invoice.final_amount or 0),
                 'date': invoice.date,
             }
-            for invoice in Invoice.objects.filter(created_by=user).select_related('customer').order_by('-date')[:10]
+            for invoice in Invoice.objects.filter(
+                created_by=user, status__in=('pending', 'paid'),
+            ).select_related('customer').order_by('-date')[:10]
         ]
         recent_payments = [
             {

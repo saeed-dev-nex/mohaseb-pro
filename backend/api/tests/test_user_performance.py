@@ -65,6 +65,49 @@ class UserPerformanceTests(TestCase):
         self.assertEqual(len(data['recent_payments']), 1)
         self.assertEqual(data['recent_payments'][0]['invoice_number'], 'INV-80001')
 
+    def test_draft_and_cancelled_never_count_as_issued(self):
+        # A draft was never sold and a cancelled invoice must not inflate
+        # the operator's numbers; the issued total is the invoice final
+        # (tax/discount/commission/rounding), not pre-adjustment total.
+        customer = Customer.objects.get(name='مشتری عملکرد')
+        Invoice.objects.create(
+            customer=customer, status='draft', total_amount=900000,
+            invoice_number='INV-80004', created_by=self.operator,
+        )
+        Invoice.objects.create(
+            customer=customer, status='cancelled', total_amount=800000,
+            invoice_number='INV-80005', created_by=self.operator,
+        )
+        Invoice.objects.create(
+            customer=customer, status='pending', total_amount=100000,
+            tax=10, discount=5000, commission_total=3000,
+            rounding_amount=2000,
+            invoice_number='INV-80006', created_by=self.operator,
+        )
+        self.client.force_authenticate(self.admin)
+
+        summary = self.client.get('/api/users/performance-summary/?range=all')
+        rows = {row['username']: row for row in summary.data['users']}
+        op = rows['perf-op']
+        # 300000 + 200000 + final(100000 +10% -5000 +3000 +2000 = 110000)
+        self.assertEqual(op['invoices_issued'], 3)
+        self.assertEqual(op['invoices_total'], 610000)
+
+        detail = self.client.get(f'/api/users/{self.operator.id}/performance/?range=all')
+        data = detail.data
+        self.assertEqual(data['stats']['invoices_issued'], 3)
+        self.assertEqual(data['stats']['invoices_total'], 610000)
+        current_month = data['monthly_series'][-1]
+        self.assertEqual(current_month['count'], 3)
+        self.assertEqual(current_month['total'], 610000)
+        recent_numbers = {row['invoice_number'] for row in data['recent_invoices']}
+        self.assertEqual(recent_numbers, {'INV-80001', 'INV-80002', 'INV-80006'})
+        adjusted = next(
+            row for row in data['recent_invoices']
+            if row['invoice_number'] == 'INV-80006'
+        )
+        self.assertEqual(adjusted['total_amount'], 110000)
+
     def test_non_superuser_cannot_see_performance(self):
         self.client.force_authenticate(self.operator)
         summary = self.client.get('/api/users/performance-summary/?range=all')
