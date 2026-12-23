@@ -52,6 +52,17 @@ def _paid_amounts(invoice_ids):
     return {row['invoice_id']: Decimal(row['total'] or 0) for row in rows}
 
 
+def _commission_earned(invoice):
+    """Commission income scope, shared by the report and Excel summary.
+
+    Earned on paid invoices and on pending ones whose commission is
+    settled; a draft/cancelled invoice with a stale flag was never
+    sold and earns nothing.
+    """
+    return invoice.status == 'paid' or (
+        invoice.status == 'pending' and invoice.commission_paid)
+
+
 def _paid_amount_with_legacy_fallback(invoice, paid_amounts):
     return payment_totals(invoice.final_amount, invoice.status, paid_amounts.get(invoice.id, 0))[0]
 
@@ -88,7 +99,7 @@ def build_report_data(date_from='', date_to='', status_filter='', customer_searc
         final = int(invoice.final_amount)
         paid_total = _paid_amount_with_legacy_fallback(invoice, paid_amounts)
         total_revenue += paid_total
-        if invoice.status == 'paid' or invoice.commission_paid:
+        if _commission_earned(invoice):
             total_commission += int(invoice.commission_total)
         if invoice.status == 'pending':
             pending_amount += payment_totals(invoice.final_amount, invoice.status, paid_amounts.get(invoice.id, 0))[1]
@@ -167,7 +178,7 @@ def build_excel_bytes(date_from='', date_to='', status_filter='', customer_searc
         for invoice in invoice_rows
     }
     received = sum(paid_amounts.values())
-    commission = sum(int(inv.commission_total) for inv in invoice_rows if inv.status == 'paid' or inv.commission_paid)
+    commission = sum(int(inv.commission_total) for inv in invoice_rows if _commission_earned(inv))
     expense_total = sum(int(item.amount) for item in expense_rows)
 
     payments_by_invoice = {}

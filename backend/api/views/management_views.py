@@ -80,7 +80,13 @@ class DashboardViewSet(viewsets.ViewSet):
 
         total_customers = Customer.objects.count()
         total_invoices = Invoice.objects.count()
-        total_revenue = Invoice.objects.filter(Q(status='paid') | Q(commission_paid=True)).aggregate(
+        # Earned commission: paid invoices, plus pending ones whose
+        # commission is settled. A draft/cancelled invoice with a stale
+        # commission flag was never sold and earns nothing.
+        earned_commission = (
+            Q(status='paid') | Q(status='pending', commission_paid=True)
+        )
+        total_revenue = Invoice.objects.filter(earned_commission).aggregate(
             total=Sum('commission_total')
         )['total'] or 0
         total_commission = total_revenue
@@ -122,7 +128,7 @@ class DashboardViewSet(viewsets.ViewSet):
             month_end = datetime.combine(next_start_date, time.min, tzinfo=now.tzinfo)
 
             revenue = Invoice.objects.filter(
-                Q(status='paid') | Q(commission_paid=True),
+                earned_commission,
                 date__gte=month_start,
                 date__lt=month_end
             ).aggregate(total=Sum('commission_total'))['total'] or 0
@@ -179,8 +185,7 @@ class DashboardViewSet(viewsets.ViewSet):
             output_field=DecimalField(max_digits=18, decimal_places=2),
         )
         top_customers = list(
-            Invoice.objects.filter(Q(status='paid') | Q(commission_paid=True))
-            .exclude(status__in=('draft', 'cancelled'))
+            Invoice.objects.filter(earned_commission)
             .exclude(customer__isnull=True)
             .values('customer__name')
             .annotate(total=Sum(final_expr), count=Count('id'))
