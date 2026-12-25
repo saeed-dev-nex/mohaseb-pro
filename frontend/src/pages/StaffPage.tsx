@@ -166,6 +166,7 @@ const StaffPage = () => {
     Record<number, StaffPerformance>
   >({});
   const [period, setPeriod] = useState<StaffPeriod>("current");
+  const [exporting, setExporting] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -220,6 +221,34 @@ const StaffPage = () => {
     }
   };
 
+  // The pay sheet for exactly the period on screen: same Jalali
+  // range as the cards, so its totals row matches them.
+  const handleExportCsv = async () => {
+    setExporting(true);
+    try {
+      const params: Record<string, string> = {};
+      if (period !== "all") {
+        const range =
+          period === "current"
+            ? jalaliMonthRangeISO()
+            : jalaliPrevMonthRangeISO();
+        params.date_from = range.from;
+        params.date_to = range.to;
+      }
+      const { data } = await staffAPI.performanceExportCsv(params);
+      const url = URL.createObjectURL(data);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "staff-commission.csv";
+      a.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch {
+      alert("خطا در دانلود");
+    } finally {
+      setExporting(false);
+    }
+  };
+
   const handleDelete = async () => {
     if (!deleteTarget) return;
     try {
@@ -269,6 +298,13 @@ const StaffPage = () => {
           فقط فاکتورهای صادرشده (پرداخت‌شده و پرداخت‌نشده) حساب می‌شوند؛
           پیش‌نویس و لغوشده پورسانت ندارند.
         </p>
+        <Button
+          variant="outline"
+          onClick={handleExportCsv}
+          disabled={exporting || list.length === 0}
+        >
+          {exporting ? "در حال آماده‌سازی…" : "خروجی CSV پورسانت"}
+        </Button>
       </div>
 
       {loading ? (

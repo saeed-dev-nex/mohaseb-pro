@@ -44,6 +44,7 @@ from ..pagination import OptionalPageNumberPagination
 
 
 from .common import HasModuleAccess, IsManagerOrAdmin, IsSuperuser
+from ..services.money import safe_spreadsheet_cell
 from ..module_access import effective_modules
 
 
@@ -299,7 +300,7 @@ class StaffViewSet(viewsets.ModelViewSet):
 
     def check_permissions(self, request):
         super().check_permissions(request)
-        if self.action == 'performance' and 'reports' not in effective_modules(request.user):
+        if self.action in ('performance', 'performance_export_csv') and 'reports' not in effective_modules(request.user):
             from rest_framework.exceptions import PermissionDenied
             raise PermissionDenied('دسترسی به ماژول گزارشات لازم است.')
 
@@ -357,6 +358,90 @@ class StaffViewSet(viewsets.ModelViewSet):
             'commission_rate': float(staff.commission_rate),
             'commission_earned': commission_earned,
         })
+
+    @action(detail=False, methods=['get'])
+    def performance_export_csv(self, request):
+        """Every technician's commission for the period as CSV.
+
+        The staff page already shows each card's items, revenue and
+        calculated commission for the selected Jalali month, but
+        settling up meant screenshots or retyping one card at a time.
+        This is that same view as one sheet for the accountant or the
+        pay run: same issued-invoice scope and commission rule as
+        ``performance`` (draft/cancelled and the office-card-fee row
+        never count), same optional inclusive ``date_from``/``date_to``
+        bounds, inactive staff included because commission may still
+        be owed to them, and a totals row that is the sum of the rows
+        above it. It carries the same reports-module gate as
+        ``performance``.
+        """
+        import csv
+
+        item_filter = Q(
+            invoiceitem__invoice__status__in=('pending', 'paid'),
+            invoiceitem__is_office_card_fee=False,
+        )
+        for param, lookup in (
+            ('date_from', 'invoiceitem__invoice__date__date__gte'),
+            ('date_to', 'invoiceitem__invoice__date__date__lte'),
+        ):
+            raw = request.query_params.get(param, '').strip()
+            if raw:
+                try:
+                    parsed = parse_date(raw)
+                except ValueError:
+                    parsed = None
+                if parsed is None:
+                    raise ValidationError({param: 'تاریخ معتبر نیست.'})
+                item_filter &= Q(**{lookup: parsed})
+
+        line_total = ExpressionWrapper(
+            (F('invoiceitem__main_price') + F('invoiceitem__extra_price'))
+            * F('invoiceitem__quantity'),
+            output_field=DecimalField(max_digits=30, decimal_places=0),
+        )
+        staff_rows = Staff.objects.annotate(
+            export_items=Count('invoiceitem', filter=item_filter),
+            export_revenue=Coalesce(
+                Sum(line_total, filter=item_filter),
+                Value(Decimal('0')),
+                output_field=DecimalField(max_digits=30, decimal_places=0),
+            ),
+        ).order_by('name', 'id')
+
+        response = HttpResponse(content_type='text/csv; charset=utf-8')
+        response['Content-Disposition'] = (
+            'attachment; filename="staff-commission.csv"')
+        # BOM for Excel UTF-8, written once (see invoice export_csv).
+        response.write('\ufeff')
+        writer = csv.writer(response)
+        writer.writerow([
+            'نام', 'تخصص', 'تلفن', 'وضعیت', 'تعداد خدمات',
+            'مبلغ خدمات (تومان)', 'درصد پورسانت', 'پورسانت محاسبه‌شده (تومان)',
+        ])
+        total_items = total_revenue = total_commission = 0
+        for staff in staff_rows:
+            revenue = int(staff.export_revenue or 0)
+            commission = int(
+                Decimal(revenue) * staff.commission_rate / 100)
+            total_items += staff.export_items
+            total_revenue += revenue
+            total_commission += commission
+            writer.writerow([safe_spreadsheet_cell(value) for value in [
+                staff.name,
+                staff.specialty or '',
+                staff.phone or '',
+                'فعال' if staff.is_active else 'غیرفعال',
+                staff.export_items,
+                revenue,
+                float(staff.commission_rate),
+                commission,
+            ]])
+        writer.writerow([
+            'جمع', '', '', '', total_items, total_revenue, '',
+            total_commission,
+        ])
+        return response
 
 class UserViewSet(viewsets.ModelViewSet):
     """

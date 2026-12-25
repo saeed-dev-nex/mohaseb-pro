@@ -82,9 +82,20 @@ def build_report_data(date_from='', date_to='', status_filter='', customer_searc
         label = METHOD_LABELS.get(row['method'], row['method'])
         payment_methods[label] = payment_methods.get(label, 0) + int(row['total'] or 0)
 
+    # Sales rankings follow the issued-invoice rule the dashboard already
+    # uses: a draft/cancelled invoice was never sold, so it cannot make a
+    # service "best-selling" or a customer "top", and the office-card-fee
+    # pass-through row is not a service. Received money, the by-status
+    # breakdown and the invoice list below stay all-status on purpose:
+    # they describe cash actually taken and an explicit status split.
+    issued_ids = [
+        invoice.id for invoice in invoice_rows
+        if invoice.status in ('pending', 'paid')
+    ]
     service_totals = {}
     item_rows = (
-        InvoiceItem.objects.filter(invoice_id__in=invoice_ids)
+        InvoiceItem.objects.filter(
+            invoice_id__in=issued_ids, is_office_card_fee=False)
         .values('service_title_snapshot', 'service__title')
         .annotate(total=Sum((F('main_price') + F('extra_price')) * F('quantity')))
     )
@@ -103,7 +114,9 @@ def build_report_data(date_from='', date_to='', status_filter='', customer_searc
             total_commission += int(invoice.commission_total)
         if invoice.status == 'pending':
             pending_amount += payment_totals(invoice.final_amount, invoice.status, paid_amounts.get(invoice.id, 0))[1]
-        if invoice.status != 'cancelled':
+        if invoice.status in ('pending', 'paid'):
+            # "ارزش فاکتورها" is the value of what was actually issued;
+            # a draft joins it only once it is issued.
             invoice_amount += final
 
         # Monthly buckets are JALALI months (the app's calendar), keyed by
@@ -120,7 +133,7 @@ def build_report_data(date_from='', date_to='', status_filter='', customer_searc
         bucket['amount'] += final
         bucket['received'] += paid_total
 
-        if invoice.customer_id:
+        if invoice.customer_id and invoice.status in ('pending', 'paid'):
             customer = customer_totals.setdefault(
                 invoice.customer_id, {'name': invoice.customer.name, 'count': 0, 'amount': 0})
             customer['count'] += 1

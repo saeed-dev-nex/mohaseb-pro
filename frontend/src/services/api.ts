@@ -368,6 +368,11 @@ export const staffAPI = {
   delete: (id: Id) => api.delete(`staff/${id}/`),
   performance: (id: Id, params: Params = {}) =>
     api.get(`staff/${id}/performance/`, { params }),
+  performanceExportCsv: (params: Params = {}) =>
+    api.get("staff/performance_export_csv/", {
+      params,
+      responseType: "blob",
+    }),
 };
 
 // ---- Backup ----
