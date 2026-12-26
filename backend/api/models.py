@@ -58,7 +58,13 @@ class Customer(models.Model):
 
     @property
     def total_paid(self):
-        return sum((invoice_payment_totals(invoice)[0] for invoice in self.financial_invoices()), Decimal(0))
+        # Issued invoices only, matching the account statement: a manager
+        # can cancel a paid invoice, and its recorded payments must not
+        # keep inflating «مجموع پرداختی» for a sale that was undone (a
+        # draft was never sold either). ``total_pending`` below is the
+        # pending half of the same issued scope.
+        return sum((invoice_payment_totals(invoice)[0] for invoice in self.financial_invoices()
+                    if invoice.status in ('pending', 'paid')), Decimal(0))
 
     def financial_invoices(self):
         from django.db.models import prefetch_related_objects

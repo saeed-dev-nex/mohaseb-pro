@@ -110,10 +110,12 @@ class CustomerViewSet(viewsets.ModelViewSet):
         still owed only existed in the API payload; this export is the
         receivables list an owner hands to their accountant or works
         through when chasing payment. Balances follow the exact rules
-        behind the list serializer: ``total_paid`` over every invoice
-        (a legacy paid invoice counts at least its final amount) and
-        ``total_pending`` over pending invoices only, so a cancelled
-        invoice never shows up as debt. Honours the list ``search``
+        behind the list serializer: ``total_paid`` over issued invoices
+        only (a legacy paid invoice counts at least its final amount; a
+        cancelled invoice's recorded payments are not money this customer
+        paid for a sale that stands) and ``total_pending`` over pending
+        invoices only, so a cancelled invoice never shows up as debt.
+        Honours the list ``search``
         filter; ``only_debtors=1`` drops customers who owe nothing.
         """
         import csv
@@ -126,7 +128,8 @@ class CustomerViewSet(viewsets.ModelViewSet):
             pending = Decimal(0)
             for invoice in invoices:
                 invoice_paid, invoice_remaining = invoice_payment_totals(invoice)
-                paid += invoice_paid
+                if invoice.status in ('pending', 'paid'):
+                    paid += invoice_paid
                 if invoice.status == 'pending':
                     pending += invoice_remaining
             rows.append((customer, len(invoices), paid, pending))
