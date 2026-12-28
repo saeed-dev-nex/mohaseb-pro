@@ -223,6 +223,8 @@ export const invoicesAPI = {
     api.patch(`invoices/${id}/change_status/`, { status: newStatus }),
   overdue: () => api.get("invoices/overdue/"),
   aging: () => api.get("invoices/aging/"),
+  overdueExportCsv: () =>
+    api.get("invoices/overdue_export_csv/", { responseType: "blob" }),
   report: (params: Params = {}) => api.get("invoices/report/", { params }),
   stats: () => api.get("invoices/stats/"),
   filterOptions: () => api.get("invoices/filter_options/"),

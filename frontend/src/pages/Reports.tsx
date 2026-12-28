@@ -711,6 +711,33 @@ const Reports = () => {
 
       {/* Overdue List */}
       {tab === "overdue" && (
+        <div className="flex justify-end mb-3">
+          <button
+            onClick={async () => {
+              showWaiting("در حال آماده‌سازی فهرست پیگیری معوقه‌ها…");
+              try {
+                const { data } = await invoicesAPI.overdueExportCsv();
+                const url = URL.createObjectURL(data);
+                const a = document.createElement("a");
+                a.href = url;
+                a.download = "overdue_invoices.csv";
+                a.click();
+                window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+              } catch {
+                alert("خطا در دانلود فهرست معوقه‌ها");
+              } finally {
+                hideWaiting();
+              }
+            }}
+            disabled={overdue.length === 0}
+            className="px-4 py-2.5 rounded-xl bg-emerald-600/20 border border-emerald-500/30 hover:bg-emerald-600/30 text-emerald-400 text-sm transition-all flex items-center gap-2 disabled:opacity-50"
+          >
+            <FileTextIcon className="h-4 w-4" />
+            خروجی CSV فهرست پیگیری
+          </button>
+        </div>
+      )}
+      {tab === "overdue" && (
         <div className="bg-slate-800/50 border border-slate-700/50 rounded-2xl overflow-hidden">
           {overdue.length === 0 ? (
             <div className="text-center py-12">

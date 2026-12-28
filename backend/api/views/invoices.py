@@ -53,7 +53,7 @@ class InvoiceViewSet(viewsets.ModelViewSet):
         from ..module_access import effective_modules
         from rest_framework.exceptions import PermissionDenied
         modules = effective_modules(request.user)
-        if self.action in {'report', 'export_excel', 'export_csv', 'payments_export_csv', 'history', 'aging'} and 'reports' not in modules:
+        if self.action in {'report', 'export_excel', 'export_csv', 'payments_export_csv', 'overdue_export_csv', 'history', 'aging'} and 'reports' not in modules:
             raise PermissionDenied('دسترسی به ماژول گزارشات لازم است.')
         # Reports/Excel contain expense totals and rows: reject the whole report
         # instead of leaking expenses or presenting an incomplete profit figure.
@@ -650,6 +650,78 @@ class InvoiceViewSet(viewsets.ModelViewSet):
                 'total': sum(bucket['total'] for bucket in buckets.values()),
             },
         })
+
+    @action(detail=False, methods=['get'])
+    def overdue_export_csv(self, request):
+        """The chase list: overdue invoices as CSV, oldest due first.
+
+        The overdue tab and the aging cards show what is late, but
+        working the list — calling debtors, handing it to the
+        accountant — meant screenshots or retyping, and the general
+        invoice CSV has no overdue filter, no phone-first layout, no
+        days-late column and Gregorian dates. This exports exactly
+        the invoices the aging ``overdue_total`` counts (pending,
+        due before today, remaining balance above zero via
+        ``payment_totals``), so the file's total row always equals
+        that card: a half-paid invoice chases only its unpaid half,
+        and a pending invoice already covered by payments is not
+        chased for nothing. Dates are Jalali because the file goes
+        to a person.
+        """
+        import csv
+
+        from ..jalali import gregorian_to_jalali
+
+        def jalali(day):
+            if day is None:
+                return ''
+            jy, jm, jd = gregorian_to_jalali(day.year, day.month, day.day)
+            return f'{jy:04d}/{jm:02d}/{jd:02d}'
+
+        today = timezone.localdate()
+        invoices = list(
+            Invoice.objects.filter(status='pending', due_date__lt=today)
+            .select_related('customer')
+            .annotate(paid_sum=Coalesce(
+                Sum('payments__amount'),
+                Value(0, output_field=DecimalField())))
+            .order_by('due_date', 'id')
+        )
+
+        response = HttpResponse(content_type='text/csv; charset=utf-8')
+        response['Content-Disposition'] = (
+            'attachment; filename="overdue_invoices.csv"')
+        # BOM for Excel UTF-8, written once (see export_csv).
+        response.write('\ufeff')
+        writer = csv.writer(response)
+        writer.writerow([
+            'شماره فاکتور', 'مشتری', 'تلفن مشتری', 'تاریخ صدور',
+            'تاریخ سررسید', 'روزهای تأخیر', 'مبلغ نهایی',
+            'مبلغ پرداخت‌شده', 'مانده',
+        ])
+        total_remaining = 0
+        for invoice in invoices:
+            paid, remaining = payment_totals(
+                invoice.final_amount, invoice.status, invoice.paid_sum)
+            if remaining <= 0:
+                continue
+            total_remaining += int(remaining)
+            writer.writerow([safe_spreadsheet_cell(value) for value in [
+                invoice.invoice_number,
+                invoice.customer.name if invoice.customer else '',
+                invoice.customer.phone
+                if invoice.customer and invoice.customer.phone else '',
+                jalali(timezone.localtime(invoice.date).date()
+                       if invoice.date else None),
+                jalali(invoice.due_date),
+                (today - invoice.due_date).days,
+                int(invoice.final_amount),
+                int(paid),
+                int(remaining),
+            ]])
+        writer.writerow(['جمع مانده معوق', '', '', '', '', '', '', '',
+                         total_remaining])
+        return response
 
     @action(detail=False, methods=['get'])
     def report(self, request):
