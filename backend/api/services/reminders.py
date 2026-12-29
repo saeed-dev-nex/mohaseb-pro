@@ -66,6 +66,12 @@ def build_reminders(today=None, within_days=7):
     overdue, due_soon = [], []
     for invoice in pending:
         row = _invoice_row(invoice, paid_map, today)
+        # A pending invoice whose recorded payments already cover the
+        # final amount owes nothing — the aging cards and the overdue
+        # chase-list already exclude it, so the digest must not ask the
+        # owner to chase a settled balance either.
+        if row['remaining_amount'] <= 0:
+            continue
         if invoice.due_date < today:
             overdue.append(row)
         elif invoice.due_date <= horizon:

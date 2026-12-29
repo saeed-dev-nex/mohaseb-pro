@@ -107,12 +107,17 @@ class DashboardViewSet(viewsets.ViewSet):
         pending_count = Invoice.objects.filter(status='pending').count()
         paid_count = Invoice.objects.filter(status='paid').count()
         overdue_queryset = Invoice.objects.filter(status='pending', due_date__lt=today).select_related('customer').prefetch_related('payments').order_by('due_date')
-        overdue_count = overdue_queryset.count()
+        overdue_count = 0
         overdue_amount = 0
         overdue_items = []
         for inv in overdue_queryset:
             received = sum(int(payment.amount) for payment in inv.payments.all())
             remaining = max(0, int(inv.final_amount) - received)
+            # Fully covered by recorded payments: nothing is overdue,
+            # matching the aging cards and the chase-list export.
+            if remaining <= 0:
+                continue
+            overdue_count += 1
             overdue_amount += remaining
             if len(overdue_items) < 8:
                 overdue_items.append({

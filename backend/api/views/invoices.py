@@ -575,12 +575,18 @@ class InvoiceViewSet(viewsets.ModelViewSet):
 
     @action(detail=False, methods=['get'])
     def overdue(self, request):
-        """Return overdue invoices"""
+        """Overdue invoices with a balance still to chase.
+
+        A pending invoice fully covered by recorded payments owes
+        nothing; the aging cards above this list and the chase-list
+        export already exclude it, so the tab count must too.
+        """
         today = timezone.localdate()
         qs = Invoice.objects.filter(
             status='pending', due_date__lt=today
-        ).select_related('customer').order_by('due_date')
-        serializer = self.get_serializer(qs, many=True)
+        ).select_related('customer').prefetch_related('payments').order_by('due_date')
+        rows = [inv for inv in qs if invoice_payment_totals(inv)[1] > 0]
+        serializer = self.get_serializer(rows, many=True)
         return Response(serializer.data)
 
     @action(detail=False, methods=['get'])
