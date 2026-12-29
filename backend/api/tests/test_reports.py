@@ -83,8 +83,10 @@ class ReportTests(ReportSeed):
         self.assertEqual(data['by_status']['paid'], {'label': 'پرداخت شده', 'count': 1, 'amount': 112000})
         self.assertEqual(data['by_status']['pending']['amount'], 30000)
         self.assertEqual(data['by_status']['cancelled']['amount'], 30000)
-        self.assertEqual(data['monthly'][0]['count'], 3)
-        self.assertEqual(data['monthly'][0]['amount'], 192000)
+        # Monthly buckets are issued-only: they sum to invoice_amount,
+        # so the cancelled 30000 is not counted a second time.
+        self.assertEqual(data['monthly'][0]['count'], 2)
+        self.assertEqual(data['monthly'][0]['amount'], 162000)
         self.assertEqual(data['monthly'][0]['received'], 132000)
         self.assertEqual(data['top_customers'][0], {'name': 'علی رضایی', 'count': 2, 'amount': 162000})
         services = {row['name']: row['amount'] for row in data['top_services']}

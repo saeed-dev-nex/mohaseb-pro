@@ -73,25 +73,26 @@ def build_report_data(date_from='', date_to='', status_filter='', customer_searc
     invoice_ids = [invoice.id for invoice in invoice_rows]
     paid_amounts = _paid_amounts(invoice_ids)
 
+    # Money totals follow the issued-invoice rule the dashboard and the
+    # customer «مجموع پرداختی» already use: a draft/cancelled invoice was
+    # never a sale that stands, so its recorded payments are not
+    # «مبلغ دریافت‌شده» here either (a manager can cancel a paid invoice
+    # and its payment rows stay behind). The by-status breakdown, the
+    # total count and the invoice list below stay all-status on purpose:
+    # they describe an explicit status split and every document.
+    issued_ids = [
+        invoice.id for invoice in invoice_rows
+        if invoice.status in ('pending', 'paid')
+    ]
+
     payment_methods = {}
     for row in (
-        InvoicePayment.objects.filter(invoice_id__in=invoice_ids)
+        InvoicePayment.objects.filter(invoice_id__in=issued_ids)
         .values('method')
         .annotate(total=Sum('amount'))
     ):
         label = METHOD_LABELS.get(row['method'], row['method'])
         payment_methods[label] = payment_methods.get(label, 0) + int(row['total'] or 0)
-
-    # Sales rankings follow the issued-invoice rule the dashboard already
-    # uses: a draft/cancelled invoice was never sold, so it cannot make a
-    # service "best-selling" or a customer "top", and the office-card-fee
-    # pass-through row is not a service. Received money, the by-status
-    # breakdown and the invoice list below stay all-status on purpose:
-    # they describe cash actually taken and an explicit status split.
-    issued_ids = [
-        invoice.id for invoice in invoice_rows
-        if invoice.status in ('pending', 'paid')
-    ]
     service_totals = {}
     item_rows = (
         InvoiceItem.objects.filter(
@@ -109,29 +110,34 @@ def build_report_data(date_from='', date_to='', status_filter='', customer_searc
     for invoice in invoice_rows:
         final = int(invoice.final_amount)
         paid_total = _paid_amount_with_legacy_fallback(invoice, paid_amounts)
-        total_revenue += paid_total
+        issued = invoice.status in ('pending', 'paid')
+        if issued:
+            total_revenue += paid_total
         if _commission_earned(invoice):
             total_commission += int(invoice.commission_total)
         if invoice.status == 'pending':
             pending_amount += payment_totals(invoice.final_amount, invoice.status, paid_amounts.get(invoice.id, 0))[1]
-        if invoice.status in ('pending', 'paid'):
+        if issued:
             # "ارزش فاکتورها" is the value of what was actually issued;
             # a draft joins it only once it is issued.
             invoice_amount += final
 
-        # Monthly buckets are JALALI months (the app's calendar), keyed by
-        # their Jalali 'YYYY-MM' so sorting stays chronological.
-        if invoice.date:
-            local_date = timezone.localtime(invoice.date).date()
-            jy, jm, _ = gregorian_to_jalali(local_date.year, local_date.month, local_date.day)
-            month = f'{jy:04d}-{jm:02d}'
-            month_label = jalali_month_label(jy, jm)
-        else:
-            month, month_label = 'نامشخص', 'نامشخص'
-        bucket = by_month.setdefault(month, {'count': 0, 'amount': 0, 'received': 0, 'label': month_label})
-        bucket['count'] += 1
-        bucket['amount'] += final
-        bucket['received'] += paid_total
+            # Monthly buckets are JALALI months (the app's calendar),
+            # keyed by their Jalali 'YYYY-MM' so sorting stays
+            # chronological. Issued only, so the buckets sum to
+            # invoice_amount / total_revenue instead of counting a
+            # cancelled invoice's value a second time.
+            if invoice.date:
+                local_date = timezone.localtime(invoice.date).date()
+                jy, jm, _ = gregorian_to_jalali(local_date.year, local_date.month, local_date.day)
+                month = f'{jy:04d}-{jm:02d}'
+                month_label = jalali_month_label(jy, jm)
+            else:
+                month, month_label = 'نامشخص', 'نامشخص'
+            bucket = by_month.setdefault(month, {'count': 0, 'amount': 0, 'received': 0, 'label': month_label})
+            bucket['count'] += 1
+            bucket['amount'] += final
+            bucket['received'] += paid_total
 
         if invoice.customer_id and invoice.status in ('pending', 'paid'):
             customer = customer_totals.setdefault(
@@ -190,7 +196,12 @@ def build_excel_bytes(date_from='', date_to='', status_filter='', customer_searc
         invoice.id: _paid_amount_with_legacy_fallback(invoice, paid_sums)
         for invoice in invoice_rows
     }
-    received = sum(paid_amounts.values())
+    # Summary received follows the report's issued scope; the detail
+    # sheets below still list every filtered document/payment, with the
+    # invoice status shown so a cancelled row is never silent.
+    received = sum(
+        paid_amounts[invoice.id] for invoice in invoice_rows
+        if invoice.status in ('pending', 'paid'))
     commission = sum(int(inv.commission_total) for inv in invoice_rows if _commission_earned(inv))
     expense_total = sum(int(item.amount) for item in expense_rows)
 
@@ -223,13 +234,13 @@ def build_excel_bytes(date_from='', date_to='', status_filter='', customer_searc
              int(item.amount), item.description or '']
             for item in expense_rows
         ]),
-        ('پرداخت‌ها', [['شماره فاکتور', 'مشتری', 'تاریخ پرداخت', 'روش پرداخت', 'مبلغ', 'ثبت‌کننده', 'توضیحات']] + [
+        ('پرداخت‌ها', [['شماره فاکتور', 'مشتری', 'تاریخ پرداخت', 'روش پرداخت', 'مبلغ', 'ثبت‌کننده', 'توضیحات', 'وضعیت فاکتور']] + [
             [payment.invoice.invoice_number,
              payment.invoice.customer.name if payment.invoice.customer else '',
               timezone.localtime(payment.paid_at).strftime('%Y-%m-%d %H:%M') if payment.paid_at else '',
              payment.get_method_display(), int(payment.amount),
              payment.created_by.get_full_name() or payment.created_by.username if payment.created_by else '',
-             payment.note]
+             payment.note, payment.invoice.get_status_display()]
             for inv in invoice_rows for payment in payments_by_invoice.get(inv.id, [])
         ]),
     ]
