@@ -509,13 +509,19 @@ const Dashboard = () => {
           icon={<HourglassIcon />}
           color="yellow"
         />
-        <StatCard
-          label="فاکتورهای معوق"
-          value={fmt(stats?.overdue_invoices || 0)}
-          icon={<AlertTriangleIcon />}
-          color="red"
-          sub={`مانده: ${formatPrice(stats?.overdue_amount || 0)}`}
-        />
+        <Link
+          to="/invoices?overdue=true"
+          className="block rounded-2xl transition-all hover:ring-1 hover:ring-red-500/40"
+          aria-label="مشاهدهٔ فاکتورهای معوق"
+        >
+          <StatCard
+            label="فاکتورهای معوق"
+            value={fmt(stats?.overdue_invoices || 0)}
+            icon={<AlertTriangleIcon />}
+            color="red"
+            sub={`مانده: ${formatPrice(stats?.overdue_amount || 0)}`}
+          />
+        </Link>
         <StatCard
           label="کل مشتریان"
           value={fmt(stats?.total_customers || 0)}

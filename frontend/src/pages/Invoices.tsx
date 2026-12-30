@@ -194,11 +194,18 @@ const Invoices = () => {
   const sentinelRef = useRef<HTMLDivElement>(null);
   const pageRequestRef = useRef(false);
   const initialStatus = searchParams.get("status");
+  // Deep link from the dashboard overdue card: ?overdue=true lists
+  // exactly the invoices that card counts (pending, past due, balance
+  // still open) — including commission-settled ones the pending tab
+  // hides, so the tab starts on "all" unless a status was given.
+  const [overdueOnly, setOverdueOnly] = useState(
+    searchParams.get("overdue") === "true",
+  );
   const [statusFilter, setStatusFilter] = useState<string>(
     initialStatus &&
       ["pending", "paid", "commission_paid"].includes(initialStatus)
       ? initialStatus
-      : initialStatus === ""
+      : initialStatus === "" || searchParams.get("overdue") === "true"
         ? ""
         : "pending",
   );
@@ -223,6 +230,7 @@ const Invoices = () => {
     item_service: itemService,
     item_amount: itemAmount ? Number(itemAmount) : "",
     payment_source: paymentSource,
+    overdue: overdueOnly ? "true" : "",
   };
   const {
     list: rawList,
@@ -353,8 +361,17 @@ const Invoices = () => {
 
   const selectTab = (status: string) => {
     setStatusFilter(status);
+    setOverdueOnly(false);
     const nextParams = new URLSearchParams(searchParams);
     nextParams.set("status", status);
+    nextParams.delete("overdue");
+    setSearchParams(nextParams);
+  };
+
+  const clearOverdue = () => {
+    setOverdueOnly(false);
+    const nextParams = new URLSearchParams(searchParams);
+    nextParams.delete("overdue");
     setSearchParams(nextParams);
   };
 
@@ -690,6 +707,21 @@ const Invoices = () => {
             </div>
           )}
         </div>
+        {overdueOnly && (
+          <div className="flex flex-wrap items-center gap-3 rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-200">
+            <span>
+              فقط فاکتورهای معوق با ماندهٔ باز نمایش داده می‌شوند (سررسید گذشته
+              و هنوز تسویه‌نشده).
+            </span>
+            <button
+              type="button"
+              onClick={clearOverdue}
+              className="rounded-lg border border-red-400/40 px-3 py-1 text-red-100 transition-all hover:bg-red-500/20"
+            >
+              حذف فیلتر معوق
+            </button>
+          </div>
+        )}
         <div
           className="flex flex-wrap gap-2"
           role="tablist"

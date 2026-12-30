@@ -192,8 +192,29 @@ class InvoiceViewSet(viewsets.ModelViewSet):
             if paid_max:
                 qs = qs.annotate(_invoice_total=invoice_total).filter(_invoice_total__lte=paid_max)
         if overdue_only == 'true':
+            # Same chase definition as the dashboard card, aging cards
+            # and chase-list export: pending, past due, and a balance
+            # still open. A settled-but-pending invoice owes nothing
+            # and must not reappear here.
             today = timezone.localdate()
-            qs = qs.filter(status='pending', due_date__lt=today)
+            paid_total = Subquery(
+                InvoicePayment.objects.filter(invoice=OuterRef('pk'))
+                .values('invoice')
+                .annotate(total=Sum('amount'))
+                .values('total'),
+                output_field=DecimalField(max_digits=18, decimal_places=2),
+            )
+            final_total = ExpressionWrapper(
+                F('total_amount') + (F('total_amount') * F('tax') / Value(100))
+                - F('discount') + F('commission_total') + F('rounding_amount'),
+                output_field=DecimalField(max_digits=18, decimal_places=2),
+            )
+            qs = (
+                qs.filter(status='pending', due_date__lt=today)
+                .annotate(_paid_total=Coalesce(paid_total, Value(0), output_field=DecimalField(max_digits=18, decimal_places=2)))
+                .annotate(_final_total=final_total)
+                .filter(_paid_total__lt=F('_final_total'))
+            )
         return qs.order_by('-created_at', '-id')
 
     def list(self, request, *args, **kwargs):

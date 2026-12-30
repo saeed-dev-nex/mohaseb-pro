@@ -3,7 +3,8 @@
 A pending invoice whose recorded payments already cover its final
 amount owes nothing. The aging cards and the overdue chase-list CSV
 already excluded it, but the reminders digest, the dashboard overdue
-card and the reports overdue tab still counted and listed it — so the
+card, the reports overdue tab and the invoice-list ``?overdue=true``
+filter still counted and listed it — so the
 owner was told to chase a balance that was already paid, and the tab
 count disagreed with the aging total right above it.
 """
@@ -79,3 +80,23 @@ class OverdueSettledScopeTests(APITestCase):
         self.assertEqual(response.status_code, 200, response.content)
         self.assertEqual(
             [row['id'] for row in response.data], [self.overdue.id])
+
+    def test_invoice_list_overdue_filter_matches_chase_scope(self):
+        # A commission-settled overdue invoice is still chased for its
+        # balance; the pending tab hides it, the overdue filter must not.
+        commission_overdue = self._invoice(
+            '50000', due=self.today - timedelta(days=1))
+        commission_overdue.commission_paid = True
+        commission_overdue.save(update_fields=['commission_paid'])
+        # Due today is not overdue yet, however open the balance.
+        self._invoice('60000', due=self.today)
+
+        response = self.client.get('/api/invoices/?overdue=true')
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertEqual(
+            {row['id'] for row in response.data},
+            {self.overdue.id, commission_overdue.id})
+
+        paged = self.client.get('/api/invoices/?overdue=true&page=1')
+        self.assertEqual(paged.status_code, 200, paged.content)
+        self.assertEqual(paged.data['count'], 2)
