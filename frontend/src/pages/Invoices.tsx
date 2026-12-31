@@ -26,6 +26,7 @@ import {
   CarIcon,
   CheckIcon,
   ClipboardIcon,
+  DownloadIcon,
   EyeIcon,
   FileTextIcon,
   PencilIcon,
@@ -240,6 +241,29 @@ const Invoices = () => {
     fetchNextPage,
   } = useInvoicesInfinite(invoiceFilters);
   const list = rawList as InvoiceRow[];
+  const [exporting, setExporting] = useState(false);
+  // Exactly the filtered rows on screen (tab, search, overdue banner,
+  // advanced filters), not the reports-page date-range export:
+  // filtered=1 tells the backend to reuse the list rules verbatim.
+  const handleExportCsv = async () => {
+    setExporting(true);
+    try {
+      const { data } = await invoicesAPI.exportCsv({
+        ...invoiceFilters,
+        filtered: "1",
+      });
+      const url = URL.createObjectURL(data);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "invoices.csv";
+      a.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch {
+      alert("خطا در دانلود");
+    } finally {
+      setExporting(false);
+    }
+  };
   const hasWaitingEditApproval =
     !isManager &&
     list.some(
@@ -415,12 +439,22 @@ const Invoices = () => {
         title="فاکتورها"
         description="مدیریت و پیگیری فاکتورها"
         actions={
-          <Link to="/invoices/new">
-            <Button variant="primary">
-              <PlusIcon className="h-4 w-4" />
-              فاکتور جدید
+          <div className="flex flex-wrap gap-2">
+            <Button
+              variant="outline"
+              onClick={handleExportCsv}
+              disabled={exporting}
+            >
+              <DownloadIcon className="h-4 w-4" />
+              {exporting ? "در حال آماده‌سازی…" : "خروجی CSV فهرست فعلی"}
             </Button>
-          </Link>
+            <Link to="/invoices/new">
+              <Button variant="primary">
+                <PlusIcon className="h-4 w-4" />
+                فاکتور جدید
+              </Button>
+            </Link>
+          </div>
         }
       />
 

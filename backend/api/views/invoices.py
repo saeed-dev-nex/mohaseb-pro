@@ -781,22 +781,37 @@ class InvoiceViewSet(viewsets.ModelViewSet):
 
     @action(detail=False, methods=['get'])
     def export_csv(self, request):
-        """Export invoices as CSV"""
+        """Export invoices as CSV.
+
+        Two callers, two filter contracts. The reports page passes a
+        date range, a raw status and a customer search, and its CSV
+        must keep matching the report/Excel scope (``status=pending``
+        there means every pending invoice). The invoice list page
+        passes ``filtered=1`` plus its own filter params, and its CSV
+        must contain exactly the rows on screen — the pending tab
+        hides commission-settled invoices, ``commission_paid`` is its
+        own bucket, and search/overdue/vehicle/amount filters apply —
+        so that mode reuses ``get_queryset`` verbatim instead of
+        re-implementing (and drifting from) the list rules.
+        """
         import csv
         from django.http import HttpResponse
-        qs = Invoice.objects.select_related('customer').all().order_by('-date')
-        date_from = request.query_params.get('date_from', '')
-        date_to = request.query_params.get('date_to', '')
-        status_filter = request.query_params.get('status', '')
-        customer_search = request.query_params.get('customer_name', '')
-        if date_from:
-            qs = qs.filter(date__date__gte=date_from)
-        if date_to:
-            qs = qs.filter(date__date__lte=date_to)
-        if status_filter:
-            qs = qs.filter(status=status_filter)
-        if customer_search:
-            qs = qs.filter(customer__name__icontains=customer_search)
+        if request.query_params.get('filtered') in ('1', 'true'):
+            qs = self.get_queryset()
+        else:
+            qs = Invoice.objects.select_related('customer').all().order_by('-date')
+            date_from = request.query_params.get('date_from', '')
+            date_to = request.query_params.get('date_to', '')
+            status_filter = request.query_params.get('status', '')
+            customer_search = request.query_params.get('customer_name', '')
+            if date_from:
+                qs = qs.filter(date__date__gte=date_from)
+            if date_to:
+                qs = qs.filter(date__date__lte=date_to)
+            if status_filter:
+                qs = qs.filter(status=status_filter)
+            if customer_search:
+                qs = qs.filter(customer__name__icontains=customer_search)
 
         invoices = list(qs)
         # One grouped query for recorded payments; payment_totals applies
@@ -820,24 +835,36 @@ class InvoiceViewSet(viewsets.ModelViewSet):
         # reading the first eight columns by position keep working.
         writer.writerow(['شماره فاکتور', 'مشتری', 'تاریخ', 'مبلغ کل', 'کارمزد', 'تخفیف', 'مالیات', 'وضعیت',
                          'مبلغ نهایی', 'مبلغ پرداخت‌شده', 'مانده', 'تاریخ سررسید', 'تلفن مشتری'])
+        # Column sums for the totals row, accumulated from the exact
+        # values written above it so the file always reconciles with
+        # itself; tax is a percentage and is never summed.
+        totals = [0] * 6  # total, commission, discount, final, paid, remaining
         for inv in invoices:
             paid, remaining = payment_totals(
                 inv.final_amount, inv.status, paid_sums.get(inv.id, 0))
+            row_values = [
+                int(inv.total_amount), int(inv.commission_total),
+                int(inv.discount), int(inv.final_amount),
+                int(paid), int(remaining),
+            ]
+            totals = [total + value for total, value in zip(totals, row_values)]
             writer.writerow([safe_spreadsheet_cell(value) for value in [
                 inv.invoice_number,
                 inv.customer.name if inv.customer else '',
                 timezone.localtime(inv.date).strftime('%Y-%m-%d') if inv.date else '',
-                int(inv.total_amount),
-                int(inv.commission_total),
-                int(inv.discount),
+                row_values[0],
+                row_values[1],
+                row_values[2],
                 str(inv.tax),
                 inv.get_status_display(),
-                int(inv.final_amount),
-                int(paid),
-                int(remaining),
+                row_values[3],
+                row_values[4],
+                row_values[5],
                 inv.due_date.isoformat() if inv.due_date else '',
                 inv.customer.phone if inv.customer and inv.customer.phone else '',
             ]])
+        writer.writerow(['جمع', '', '', totals[0], totals[1], totals[2], '',
+                         '', totals[3], totals[4], totals[5], '', ''])
         return response
 
     @action(detail=False, methods=['get'])
