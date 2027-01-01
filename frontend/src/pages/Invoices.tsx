@@ -202,11 +202,19 @@ const Invoices = () => {
   const [overdueOnly, setOverdueOnly] = useState(
     searchParams.get("overdue") === "true",
   );
+  // Deep link from the dashboard receivables card: ?outstanding=true
+  // lists exactly the open balances that card counts and sums —
+  // including commission-settled ones the pending tab hides.
+  const [outstandingOnly, setOutstandingOnly] = useState(
+    searchParams.get("outstanding") === "true",
+  );
   const [statusFilter, setStatusFilter] = useState<string>(
     initialStatus &&
       ["pending", "paid", "commission_paid"].includes(initialStatus)
       ? initialStatus
-      : initialStatus === "" || searchParams.get("overdue") === "true"
+      : initialStatus === "" ||
+          searchParams.get("overdue") === "true" ||
+          searchParams.get("outstanding") === "true"
         ? ""
         : "pending",
   );
@@ -232,6 +240,7 @@ const Invoices = () => {
     item_amount: itemAmount ? Number(itemAmount) : "",
     payment_source: paymentSource,
     overdue: overdueOnly ? "true" : "",
+    outstanding: outstandingOnly ? "true" : "",
   };
   const {
     list: rawList,
@@ -386,9 +395,11 @@ const Invoices = () => {
   const selectTab = (status: string) => {
     setStatusFilter(status);
     setOverdueOnly(false);
+    setOutstandingOnly(false);
     const nextParams = new URLSearchParams(searchParams);
     nextParams.set("status", status);
     nextParams.delete("overdue");
+    nextParams.delete("outstanding");
     setSearchParams(nextParams);
   };
 
@@ -396,6 +407,13 @@ const Invoices = () => {
     setOverdueOnly(false);
     const nextParams = new URLSearchParams(searchParams);
     nextParams.delete("overdue");
+    setSearchParams(nextParams);
+  };
+
+  const clearOutstanding = () => {
+    setOutstandingOnly(false);
+    const nextParams = new URLSearchParams(searchParams);
+    nextParams.delete("outstanding");
     setSearchParams(nextParams);
   };
 
@@ -753,6 +771,21 @@ const Invoices = () => {
               className="rounded-lg border border-red-400/40 px-3 py-1 text-red-100 transition-all hover:bg-red-500/20"
             >
               حذف فیلتر معوق
+            </button>
+          </div>
+        )}
+        {outstandingOnly && (
+          <div className="flex flex-wrap items-center gap-3 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm text-amber-200">
+            <span>
+              فقط فاکتورهای دارای ماندهٔ باز نمایش داده می‌شوند (مطالبات
+              تسویه‌نشده، شامل کارمزدتسویه‌ها).
+            </span>
+            <button
+              type="button"
+              onClick={clearOutstanding}
+              className="rounded-lg border border-amber-400/40 px-3 py-1 text-amber-100 transition-all hover:bg-amber-500/20"
+            >
+              حذف فیلتر ماندهٔ باز
             </button>
           </div>
         )}

@@ -104,18 +104,32 @@ class DashboardViewSet(viewsets.ViewSet):
             total=Sum('commission_total')
         )['total'] or 0
         total_commission = total_revenue
-        pending_count = Invoice.objects.filter(status='pending').count()
         paid_count = Invoice.objects.filter(status='paid').count()
-        overdue_queryset = Invoice.objects.filter(status='pending', due_date__lt=today).select_related('customer').prefetch_related('payments').order_by('due_date')
+        # Receivables card and overdue card share one pass and one
+        # definition: a pending invoice counts only while a balance is
+        # still open. A settled-but-pending invoice owes nothing, and a
+        # commission-settled one still owes its balance even though the
+        # invoice list's pending tab hides it — the card links to
+        # ?outstanding=true, which lists exactly these rows, and the
+        # amount matches the reports pending total and aging total.
+        pending_queryset = (
+            Invoice.objects.filter(status='pending')
+            .select_related('customer').prefetch_related('payments')
+            .order_by(F('due_date').asc(nulls_last=True), 'id')
+        )
+        pending_count = 0
+        pending_amount = 0
         overdue_count = 0
         overdue_amount = 0
         overdue_items = []
-        for inv in overdue_queryset:
+        for inv in pending_queryset:
             received = sum(int(payment.amount) for payment in inv.payments.all())
             remaining = max(0, int(inv.final_amount) - received)
-            # Fully covered by recorded payments: nothing is overdue,
-            # matching the aging cards and the chase-list export.
             if remaining <= 0:
+                continue
+            pending_count += 1
+            pending_amount += remaining
+            if not inv.due_date or inv.due_date >= today:
                 continue
             overdue_count += 1
             overdue_amount += remaining
@@ -256,6 +270,7 @@ class DashboardViewSet(viewsets.ViewSet):
             'total_expenses': int(total_expenses),
             'net_profit': int(total_revenue) - int(total_expenses),
             'pending_invoices': pending_count,
+            'pending_amount': pending_amount,
             'paid_invoices': paid_count,
             'overdue_invoices': overdue_count,
             'overdue_amount': overdue_amount,
@@ -274,7 +289,7 @@ class DashboardViewSet(viewsets.ViewSet):
         if 'customers' in modules:
             allowed.add('total_customers')
         if 'invoices' in modules:
-            allowed.update(('total_invoices', 'pending_invoices', 'paid_invoices', 'recent_invoices'))
+            allowed.update(('total_invoices', 'pending_invoices', 'pending_amount', 'paid_invoices', 'recent_invoices'))
         if 'reports' in modules:
             if 'invoices' in modules:
                 allowed.update(('total_revenue', 'total_commission', 'overdue_invoices', 'overdue_amount', 'overdue_items'))

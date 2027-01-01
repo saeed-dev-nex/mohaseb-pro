@@ -127,6 +127,7 @@ class InvoiceViewSet(viewsets.ModelViewSet):
         date_from = self.request.query_params.get('date_from', '')
         date_to = self.request.query_params.get('date_to', '')
         overdue_only = self.request.query_params.get('overdue', '')
+        outstanding_only = self.request.query_params.get('outstanding', '')
         payer = self.request.query_params.get('paid_by', '')
         issuer = self.request.query_params.get('created_by', '')
         paid_min = self.request.query_params.get('amount_min', self.request.query_params.get('paid_min', ''))
@@ -191,11 +192,13 @@ class InvoiceViewSet(viewsets.ModelViewSet):
                 qs = qs.annotate(_invoice_total=invoice_total).filter(_invoice_total__gte=paid_min)
             if paid_max:
                 qs = qs.annotate(_invoice_total=invoice_total).filter(_invoice_total__lte=paid_max)
-        if overdue_only == 'true':
-            # Same chase definition as the dashboard card, aging cards
-            # and chase-list export: pending, past due, and a balance
-            # still open. A settled-but-pending invoice owes nothing
-            # and must not reappear here.
+        if overdue_only == 'true' or outstanding_only == 'true':
+            # Same open-balance definition as the dashboard cards, aging
+            # cards and chase-list export: pending with a balance still
+            # open (overdue adds past due). A settled-but-pending
+            # invoice owes nothing and must not reappear here, while a
+            # commission-settled one still owes its balance even though
+            # the pending tab above hides it.
             today = timezone.localdate()
             paid_total = Subquery(
                 InvoicePayment.objects.filter(invoice=OuterRef('pk'))
@@ -209,8 +212,11 @@ class InvoiceViewSet(viewsets.ModelViewSet):
                 - F('discount') + F('commission_total') + F('rounding_amount'),
                 output_field=DecimalField(max_digits=18, decimal_places=2),
             )
+            qs = qs.filter(status='pending')
+            if overdue_only == 'true':
+                qs = qs.filter(due_date__lt=today)
             qs = (
-                qs.filter(status='pending', due_date__lt=today)
+                qs
                 .annotate(_paid_total=Coalesce(paid_total, Value(0), output_field=DecimalField(max_digits=18, decimal_places=2)))
                 .annotate(_final_total=final_total)
                 .filter(_paid_total__lt=F('_final_total'))

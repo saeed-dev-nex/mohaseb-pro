@@ -88,6 +88,7 @@ type DashboardStats = {
   total_invoices: number;
   total_commission: number;
   pending_invoices: number;
+  pending_amount?: number;
   paid_invoices: number;
   total_expenses: number;
   net_profit: number;
@@ -503,12 +504,19 @@ const Dashboard = () => {
           color="purple"
           sub={`پرداخت‌شده: ${fmt(stats?.paid_invoices || 0)}`}
         />
-        <StatCard
-          label="در انتظار پرداخت"
-          value={fmt(stats?.pending_invoices || 0)}
-          icon={<HourglassIcon />}
-          color="yellow"
-        />
+        <Link
+          to="/invoices?outstanding=true"
+          className="block rounded-2xl transition-all hover:ring-1 hover:ring-amber-500/40"
+          aria-label="مشاهدهٔ فاکتورهای دارای ماندهٔ باز"
+        >
+          <StatCard
+            label="در انتظار پرداخت"
+            value={fmt(stats?.pending_invoices || 0)}
+            icon={<HourglassIcon />}
+            color="yellow"
+            sub={`مانده: ${formatPrice(stats?.pending_amount || 0)}`}
+          />
+        </Link>
         <Link
           to="/invoices?overdue=true"
           className="block rounded-2xl transition-all hover:ring-1 hover:ring-red-500/40"
